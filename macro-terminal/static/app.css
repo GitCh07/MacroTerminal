@@ -192,15 +192,17 @@ td.wrap { min-width: 28ch; max-width: 70ch; }
 .hbar__ref { border-left: 1px dashed var(--color-ink-2); }
 
 /* board: the S&P 500's movers */
+.movers-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2xs) var(--space-md); }
+.movers-line a { color: var(--color-accent); white-space: nowrap; }
 .section__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm) var(--space-lg); }
 .movers { grid-template-columns: minmax(0, 6fr) minmax(0, 4fr) minmax(0, 4fr); }
 .movers > div { display: grid; align-content: start; gap: var(--space-md); }
 .movers__sum, .movers__news, .movers__sectors { grid-column: 1 / -1; }
 .checks--row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-lg); margin-top: 0; }
-.lean { display: inline-block; flex: none; width: 7px; height: 7px; margin-right: var(--space-xs); border-radius: 50%; vertical-align: 0.05em; }
-.lean--pos { background: var(--color-ok); }
-.lean--neg { background: var(--color-bad); }
-.lean--flat { box-shadow: inset 0 0 0 1.5px var(--color-muted); }
+.read-dot { display: inline-block; flex: none; width: 7px; height: 7px; margin-right: var(--space-xs); border-radius: 50%; vertical-align: 0.05em; }
+.read-dot--pos { background: var(--color-ok); }
+.read-dot--neg { background: var(--color-bad); }
+.read-dot--flat { box-shadow: inset 0 0 0 1.5px var(--color-muted); }
 .movers__sectors td .chip { font-size: var(--text-xs); }
 .up { color: var(--color-ok); }
 .down { color: var(--color-bad); }

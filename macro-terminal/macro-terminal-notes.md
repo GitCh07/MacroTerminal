@@ -28,10 +28,19 @@
 - **Cycle checks:** four recession gauges. Covered under "How the recession checks work" below.
 - **Market bias:** S&P 500, Nasdaq, Russell 2000, 10-year Treasuries, US dollar, gold. Each reads very bullish, bullish, neutral, bearish or very bearish.
 - **What's driving it:** click a market to see every indicator pushing it up or down.
+- **Movers line:** one line on what moved the S&P 500, linking to the Movers tab.
 - **How this phase has tended to play out:** one-liners on what history says about this kind of regime, next to last month's sector returns.
-- **What moved the S&P 500:** the stocks behind the index's day, week or month (more below).
 - **Year after a midterm:** how the S&P did in the 12 months after every midterm since 1950, against how 2026 is tracking.
 - **Since last visit:** what changed since I last checked.
+
+### Movers: what moved the S&P 500
+- Day, week or month: the index's move, how many members rose and fell, who added and took away the most points, top 10 gainers and losers.
+- Headlines from Yahoo Finance for the biggest movers, so a move like Nvidia's comes with the story behind it.
+- Tied to the scoring: each sector gets a macro read from the same 21 votes and the same maths as the markets (sector weights are written down under Method). A dot beside each stock shows its sector's read.
+- "Sectors against the macro read": which sectors moved the way the read leans and which went against it, and how many index points each side carried. Uses today's read; describes, doesn't test the model.
+- Prices never feed back into a score.
+- Contribution = a stock's weight at the start × its return. They add up to the index's move, and the panel shows the sum next to the index as a check.
+- Members and weights from iShares' S&P 500 fund (IVV) holdings file; prices from Yahoo.
 
 ### Snapshot
 - The key charts side by side: jobs, unemployment, inflation, 10-year yield, curve slope, credit spreads, recession odds, GDP.
@@ -48,15 +57,6 @@
 
 ### Calendar
 - When each indicator next updates (next 45 days).
-
-### What moved the S&P 500 (on the Board)
-- Day, week or month: the index's move, how many members rose and fell, who added and took away the most points, top 10 gainers and losers.
-- Headlines from Yahoo Finance for the biggest movers, so a move like Nvidia's comes with the story behind it.
-- Tied to the scoring: each sector gets a macro read from the same 21 votes and the same maths as the markets (sector weights are written down under Method). A dot beside each stock shows its sector's read.
-- "Sectors against the macro read": which sectors moved the way the read leans and which went against it, and how many index points each side carried. Uses today's read; describes, doesn't test the model.
-- Prices never feed back into a score.
-- Contribution = a stock's weight at the start × its return. They add up to the index's move, and the panel shows the sum next to the index as a check.
-- Members and weights from iShares' S&P 500 fund (IVV) holdings file; prices from Yahoo.
 
 ### Method
 - Plain-English scoring rules, market weights, and a health check of which data loaded.

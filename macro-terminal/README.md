@@ -26,7 +26,7 @@ when you return to the tab. The Refresh button pulls everything now. Data is kep
 
 ## What moved the S&P 500
 
-A Board section, beside the macro read and not part of any score: for the last day, week or month, the S&P 500's
+Its own tab, Movers, beside the macro read and not part of any score (the Board keeps a one-line summary): for the last day, week or month, the S&P 500's
 move, how many members rose and fell, the stocks that added or took away the most points, the top 10 gainers and
 losers, and recent Yahoo Finance headlines for the biggest movers. Members and their weights come from the daily
 holdings file of iShares' S&P 500 fund (IVV); prices come from Yahoo through yfinance, like the sector panel. A
@@ -81,7 +81,7 @@ Everything tunable is at the top of `macro_terminal.py`:
 
 - `FACTORS`: the indicators, their FRED series IDs and which way each one counts
 - `MARKETS`: how each market weighs growth, jobs, inflation and liquidity
-- `SECTOR_MACRO`: the same for each S&P 500 sector, for the movers panel
+- `SECTOR_MACRO`: the same for each S&P 500 sector, for the Movers tab
 - `THRESHOLD`, `WINDOWS`: how far a pace has to move before it scores
 - `CHART_EXTRAS`: extra charts on the Snapshot tab, including the toggle views inside the credit and curve cards
 - `LEANINGS`: the one-line notes shown for each regime

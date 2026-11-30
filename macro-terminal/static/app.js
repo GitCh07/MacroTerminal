@@ -230,7 +230,7 @@ const pct = (v, dp = 1) => `<span class="${v > 0 ? "up" : v < 0 ? "down" : ""}">
 const leanCls = (score) => score >= 0.2 ? "pos" : score <= -0.2 ? "neg" : "";
 const biasChip = (b, score) => `<span class="chip ${leanCls(score) ? "chip--" + leanCls(score) : ""}">${esc(b)}</span>`;
 // A dot before a stock's name: its sector's macro read, from the same votes as the markets above.
-const readDot = (r) => r.read ? `<i class="lean lean--${r.read === "Neutral" ? "flat" : /bull/i.test(r.read) ? "pos" : "neg"}" title="${esc(r.sector)}: macro read ${esc(r.read.toLowerCase())}"></i>` : `<i class="lean"></i>`;
+const readDot = (r) => r.read ? `<i class="read-dot read-dot--${r.read === "Neutral" ? "flat" : /bull/i.test(r.read) ? "pos" : "neg"}" title="${esc(r.sector)}: macro read ${esc(r.read.toLowerCase())}"></i>` : `<i class="read-dot"></i>`;
 const quote = (r) => `<a class="ticker" href="https://finance.yahoo.com/quote/${encodeURIComponent(r.symbol)}" target="_blank" rel="noopener">${esc(r.symbol)}</a>`;
 
 function contribBars(rows) {
@@ -244,8 +244,8 @@ function contribBars(rows) {
 const moverList = (rows) => `<ol class="movers__list">${rows.map((r) => `<li>${quote(r)}<span class="movers__name muted">${readDot(r)}${esc(r.name)}</span><span class="measured">${pct(r.ret)}</span></li>`).join("")}</ol>`;
 
 function movers() {
-  const M = S.movers, head = `<h2>What moved the S&amp;P 500</h2>`;
-  if (!M) return `<section id="movers">${head}<p class="notice">${esc(S.errors.movers || "The S&P 500 stock prices did not load. Press Refresh to try again.")}</p></section>`;
+  const M = S.movers, head = `<h1>What moved the S&amp;P 500</h1>`;
+  if (!M) return `${notices()}<section class="state">${head}<p class="notice">${esc(S.errors.movers || "The S&P 500 stock prices did not load. Press Refresh to try again.")}</p></section>`;
   const p = M.periods.find((x) => x.key === moverPeriod) || M.periods[0];
   const span = p.key === "day" ? (M.live ? `so far on ${day(p.end)}, while the market is open` : `the close on ${day(p.end)} against ${day(p.start)}`) : `closes from ${day(p.start)} to ${day(p.end)}`;
   const top = p.adders.reduce((a, r) => a + r.contrib, 0), spx = S.markets.find((m) => m.id === "spx"), f = p.fit;
@@ -260,9 +260,9 @@ function movers() {
   const news = named.map((r) => `<li><p class="movers__who">${quote(r)} ${pct(r.ret)} <span class="muted">· ${signed(r.contrib, 2)} points</span></p>
     <ul>${M.news[r.symbol].slice(0, 2).map((n) => `<li><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><span class="feed__meta muted">${n.publisher ? `<span>${esc(n.publisher)}</span>` : ""}${n.date ? `<span class="measured">${day(n.date)}</span>` : ""}</span></li>`).join("")}</ul></li>`).join("");
   const check = p.index != null ? ` The stocks covered add up to ${signed(p.total, 2)}% against the index's own ${signed(p.index, 2)}%.` : "";
-  return `<section id="movers"><div class="section__head">${head}
+  return `${notices()}<section><div class="section__head">${head}
       <div class="seg" role="group" aria-label="Period for the movers">${M.periods.map((x) => `<button type="button" aria-pressed="${x === p}" data-movers="${x.key}">${esc(x.label)}</button>`).join("")}</div></div>
-    <p>Which stocks drove the index, set against the macro read: each sector is scored from the same indicator votes as the markets above. Prices never feed back into a score. A dot before a name is its sector's read: <i class="lean lean--pos"></i>bullish, <i class="lean lean--neg"></i>bearish, <i class="lean lean--flat"></i>neutral.</p>
+    <p>Which stocks drove the index, set against the macro read: each sector is scored from the same indicator votes as the markets on the Board. Prices never feed back into a score. A dot before a name is its sector's read: <i class="read-dot read-dot--pos"></i>bullish, <i class="read-dot read-dot--neg"></i>bearish, <i class="read-dot read-dot--flat"></i>neutral.</p>
     <div class="panels movers">
       <div class="movers__sum"><ul class="checks checks--row">${stats}</ul></div>
       <div><h3>Who added and took away the most</h3>${p.adders.length || p.takers.length ? contribBars([...p.adders, ...p.takers]) : `<p class="muted">No stock moved the index.</p>`}
@@ -279,6 +279,21 @@ function movers() {
         <p class="card__note muted">Recent headlines from Yahoo Finance for the biggest movers of the day and week, unchecked and unranked. Read them as context, not as the cause.</p></div>` : ""}
     </div>
     <p class="card__note muted">Members and weights from the holdings of iShares' S&amp;P 500 fund (IVV)${M.holdings_date ? ` as of ${day(M.holdings_date)}` : ""}; prices from Yahoo Finance, price return only.${check}</p></section>`;
+}
+
+// The Board keeps one line on the movers; the Movers tab has the rest.
+function moversLine() {
+  const M = S.movers;
+  if (!M) return "";
+  const p = M.periods.find((x) => x.key === moverPeriod) || M.periods[0], f = p.fit, leaning = f.with_read + f.against;
+  const lead = p.adders[0], lag = p.takers[0];
+  const parts = [
+    p.index != null && `S&amp;P 500 ${pct(p.index, 2)} over the ${esc(p.label.toLowerCase())}`,
+    lead && `${esc(lead.symbol)} added the most, ${signed(lead.contrib, 2)} pts`,
+    lag && `${esc(lag.symbol)} took away the most, ${signed(lag.contrib, 2)} pts`,
+    leaning && `${f.with_read} of ${leaning} leaning sectors moved with the macro read`,
+  ].filter(Boolean);
+  return `<section><p class="notice movers-line"><span>${parts.join(" · ")}.</span> <a href="#movers">See what moved it</a></p></section>`;
 }
 
 function leanings() {
@@ -337,7 +352,7 @@ function board() {
     <div class="panels markets">${tiles}</div></section>
   <section id="ledger"><h2>What is driving ${esc(m.label)}</h2><p>${esc(m.note)}</p>
     <div class="panels groups">${groups}</div></section>
-  ${movers()}
+  ${moversLine()}
   ${leanings()}
   ${midterm()}`;
 }
@@ -451,7 +466,7 @@ function method() {
     <p>Each group's score is the average of its indicators. A market's score is the weighted average of the four groups, from −1 to +1: at 0.2 it reads bullish, at 0.5 very bullish, and the same below zero. The weights are judgement, not estimates, and you can change them in the MARKETS table of macro_terminal.py.</p>
     <div class="scroll"><table><thead><tr><th>Market</th>${keys.map((k) => `<th class="num">${esc(S.groups[k].label)}</th>`).join("")}<th>Why</th></tr></thead><tbody>${weights}</tbody></table></div>
     <h2>Sector reads for the movers</h2>
-    <p>The movers panel on the Board scores each S&amp;P 500 sector the same way, from the same votes, with these weights. Like the market weights, they are judgement, kept in the SECTOR_MACRO table of macro_terminal.py.</p>
+    <p>The Movers tab scores each S&amp;P 500 sector the same way, from the same votes, with these weights. Like the market weights, they are judgement, kept in the SECTOR_MACRO table of macro_terminal.py.</p>
     <div class="scroll"><table><thead><tr><th>Sector</th>${keys.map((k) => `<th class="num">${esc(S.groups[k].label)}</th>`).join("")}<th>Read today</th><th>Why</th></tr></thead><tbody>${(S.sector_reads || []).map((r) =>
       `<tr><th scope="row">${esc(r.sector)}</th>${keys.map((k) => `<td class="num">${signed(r.weights[k])}</td>`).join("")}<td class="nowrap">${biasChip(r.bias, r.score)} <span class="measured muted">${signed(r.score, 2)}</span></td><td class="wrap">${esc(r.note)}</td></tr>`).join("")}</tbody></table></div>
     <h2>Credit spreads</h2>
@@ -459,7 +474,7 @@ function method() {
     <h2>The midterm panel and the Fed feed</h2>
     <p>FRED is licensed to carry only ten years of the S&amp;P 500, so the midterm panel reads daily closes back to 1950 from Yahoo Finance through the yfinance package. Each window runs from the close on election day, or the last close before it in the years the exchange shut for the vote, to the close one year later. Returns are price only, with no dividends, so other sources that count from month-end or include dividends will differ a little.</p>
     <h2>What moved the S&amp;P 500</h2>
-    <p>The Board's movers panel reads stock prices, not macro data, and feeds no score. The members and their index weights come from the daily holdings file of iShares' S&amp;P 500 fund (IVV), which holds every member at its index weight; three months of daily closes for each come from Yahoo Finance. Day is the latest close against the one before (during market hours, the price so far today), Week and Month start from the last close at least 7 and 30 days earlier. A stock counts only if it has a close on both days.</p>
+    <p>The Movers tab reads stock prices, not macro data, and feeds no score. The members and their index weights come from the daily holdings file of iShares' S&amp;P 500 fund (IVV), which holds every member at its index weight; three months of daily closes for each come from Yahoo Finance. Day is the latest close against the one before (during market hours, the price so far today), Week and Month start from the last close at least 7 and 30 days earlier. A stock counts only if it has a close on both days.</p>
     <p>Each sector gets a macro read scored exactly like a market, with the weights in the table above, and the panel sets the sector's points against it. A stock's contribution is its weight at the start of the period times its return, in percentage points, so the contributions add up to the index's price move; the panel shows that total beside the index's own move as a check. The two differ a little because the fund's weights are a day old and the index uses float-adjusted shares. Headlines for the biggest movers come from Yahoo Finance's feed for each stock and are not checked or ranked.</p>
     <p>Sector moves use the SPDR sector funds from the same Yahoo source. Policy releases and speeches come straight from the Federal Reserve's public feeds. All three are optional: if one fails, the rest of the terminal is unaffected.</p>
     <h2>Credit spreads and the regime notes</h2>
@@ -482,7 +497,7 @@ function render() {
   document.querySelectorAll(".tabs a").forEach((a) => a.getAttribute("href") === "#" + view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   if (!S) return;
   if (view === "board" && arg) market = arg;
-  const views = { board, snapshot, indicators: () => indicators(arg), rates, calendar, method };
+  const views = { board, movers, snapshot, indicators: () => indicators(arg), rates, calendar, method };
   app.innerHTML = (views[view] || board)();
   // An open row lives inside a table that may scroll sideways: hold it to the visible width.
   app.querySelectorAll(".detail__in").forEach((d) => { d.style.maxWidth = d.closest(".scroll").clientWidth - 48 + "px"; });
@@ -494,6 +509,8 @@ function render() {
     else if (view === "snapshot") drawChart(box, c, c.views.find((x) => x.name === prefs.view[id]) || c.views[0], { years: prefs.range, shade: prefs.shade, height: 200, readout: box.parentNode.querySelector(".readout") });
     else drawChart(box, S.factors.find((f) => f.id === id), S.factors.find((f) => f.id === id).views[0], { years: 5, shade: prefs.shade, height: 240, readout: box.parentNode.querySelector(".readout") });
   });
+  if (render.view && render.view !== view && !arg) window.scrollTo(0, 0);  // a new tab opens at its top
+  render.view = view;
   if (view === "indicators" && arg) document.getElementById("row-" + arg)?.scrollIntoView({ block: "center" });
   if (view === "board" && arg && render.last !== location.hash) document.getElementById("ledger")?.scrollIntoView({ block: "nearest" });
   render.last = location.hash;
