@@ -13,7 +13,7 @@
 ## Where the data comes from
 - **FRED (St. Louis Fed):** nearly everything. Free, official, the same source economists use. Needs a free API key.
 - **Yahoo Finance:** S&P 500 history back to 1950, the sector funds, and the S&P 500 members' prices and headlines. FRED only holds 10 years of the S&P under its licence.
-- **iShares:** the S&P 500 members and their weights, from the daily holdings file of its S&P 500 fund (IVV).
+- **Wikipedia:** the list of S&P 500 members, each weighted by its market value from Yahoo.
 - **Federal Reserve website:** the latest policy statements and speeches.
 - Two ways to run it: a hosted page that GitHub rebuilds on its own servers, or locally on my laptop. Both refresh on weekdays just after the big releases land (8:37 AM, 10:07 AM, 5:07 PM New York time). No button to press: the page picks up new data on its own.
 
@@ -40,7 +40,7 @@
 - "Sectors against the macro read": which sectors moved the way the read leans and which went against it, and how many index points each side carried. Uses today's read; describes, doesn't test the model.
 - Prices never feed back into a score.
 - Contribution = a stock's weight at the start × its return. They add up to the index's move, and the panel shows the sum next to the index as a check.
-- Members and weights from iShares' S&P 500 fund (IVV) holdings file; prices from Yahoo.
+- Members from Wikipedia's S&P 500 list, weighted by market value from Yahoo; prices from Yahoo. GitHub's servers make these requests; run locally, it reads them from the hosted page, so my computer sends none.
 
 ### Snapshot
 - The key charts side by side: jobs, unemployment, inflation, 10-year yield, curve slope, credit spreads, recession odds, GDP.

@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from functools import partial
+from html.parser import HTMLParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from statistics import NormalDist
@@ -213,11 +214,13 @@ def sector_name(name):
     return known.get(key) or SECTOR_ALIASES.get(key)
 
 
-# S&P 500 members and their index weights, from the daily holdings file of iShares' S&P 500 fund (IVV), which holds
-# every member at its index weight. Prices for the movers come from Yahoo, like the sector funds.
-SP500_HOLDINGS = ("https://www.ishares.com/us/products/239726/ishares-core-sp-500-etf/1467271812596.ajax"
-                  "?fileType=csv&fileName=IVV_holdings&dataType=fund")
-YAHOO_SYMBOL = {"BRKB": "BRK-B", "BFB": "BF-B"}  # iShares drops the share-class dot, which Yahoo writes as a dash
+# S&P 500 members from Wikipedia's maintained list, each sized by its market value from Yahoo, the source the sector
+# and midterm panels already use. Weights are full market value, not the index's float-adjusted ones, so the panel
+# shows the members' summed move beside the index's own as a check.
+SP500_LIST = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
+CONTACT = {"User-Agent": "MacroTerminal/1.0 (personal macro dashboard; https://github.com/GitCh07/MacroTerminal)"}
+HOSTED = os.environ.get("GITHUB_ACTIONS") == "true"  # the GitHub build fetches stock prices; a local copy reads them from it
+HOSTED_SNAPSHOT = "https://gitch07.github.io/MacroTerminal/snapshot.json"
 MOVER_PERIODS = [("day", "Day", None), ("week", "Week", 7), ("month", "Month", 30)]  # calendar days back; None is the close before
 MOVERS_SHOWN = 10      # gainers and losers listed for each period
 MOVERS_ADDERS = 5      # biggest contributors listed each way
@@ -403,35 +406,64 @@ def sector_returns(closes):
     return dict(sectors=sectors, market=got["SPY"][0] if "SPY" in got else None, date=max(d for _, d in got.values()))
 
 
-def parse_holdings(text):
-    """The iShares holdings CSV -> (as-of date or None, [dict(symbol, name, sector, weight)]), stocks only, weight in %."""
-    lines = text.splitlines()
-    asof = None
-    for line in lines[:20]:
-        cells = next(csv.reader([line]), [])
-        if len(cells) > 1 and cells[0].strip() == "Fund Holdings as of":
-            try:
-                asof = datetime.strptime(cells[1].strip(), "%b %d, %Y").date().isoformat()
-            except ValueError:
-                pass
-    start = next((i for i, line in enumerate(lines) if line.lstrip('"').startswith("Ticker")), None)
-    if start is None:
-        raise RuntimeError("The iShares holdings file came back without its table of holdings.")
-    rows = []
-    for r in csv.DictReader(lines[start:]):  # cash, futures and the notes under the table drop out here
-        if (r.get("Asset Class") or "").strip() != "Equity":
-            continue
-        try:
-            weight = float((r.get("Weight (%)") or "").replace(",", ""))
-        except ValueError:
-            continue
-        symbol = (r.get("Ticker") or "").strip()
-        if symbol and weight > 0:
-            rows.append(dict(symbol=YAHOO_SYMBOL.get(symbol, symbol.replace(".", "-")), name=" ".join((r.get("Name") or symbol).split()),
-                             sector=(r.get("Sector") or "").strip(), weight=weight))
-    if len(rows) < 400:
-        raise RuntimeError("The iShares holdings file listed %d stocks, too few to be the S&P 500." % len(rows))
-    return asof, rows
+class _Constituents(HTMLParser):
+    """Collects the cell text of the table with id "constituents", row by row."""
+    def __init__(self):
+        super().__init__()
+        self.inside, self.rows, self.cell = False, [], None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "table" and dict(attrs).get("id") == "constituents":
+            self.inside = True
+        elif self.inside and tag == "tr":
+            self.rows.append([])
+        elif self.inside and tag in ("td", "th") and self.rows:
+            self.cell = []
+
+    def handle_endtag(self, tag):
+        if tag == "table" and self.inside:
+            self.inside = False
+        elif self.inside and tag in ("td", "th") and self.cell is not None:
+            self.rows[-1].append(" ".join("".join(self.cell).split()))
+            self.cell = None
+
+    def handle_data(self, data):
+        if self.cell is not None:
+            self.cell.append(data)
+
+
+def parse_constituents(html):
+    """Wikipedia's List of S&P 500 companies -> [dict(symbol, name, sector, cik)], symbols written Yahoo's way."""
+    table = _Constituents()
+    table.feed(html)
+    rows = [r for r in table.rows if r]
+    if not rows or "Symbol" not in rows[0]:
+        raise RuntimeError("Wikipedia's S&P 500 list came back without its table of members.")
+    col = {name: k for k, name in enumerate(rows[0])}
+    pick = lambda r, name: r[col[name]] if name in col and col[name] < len(r) else ""
+    out = [dict(symbol=pick(r, "Symbol").replace(".", "-"), name=pick(r, "Security"), sector=pick(r, "GICS Sector"), cik=pick(r, "CIK"))
+           for r in rows[1:] if pick(r, "Symbol")]
+    if len(out) < 400:
+        raise RuntimeError("Wikipedia's S&P 500 list had %d members, too few to be the index." % len(out))
+    return out
+
+
+def member_weights(members, caps):
+    """Market values -> index weights in %. Share classes of one company (same CIK) that Yahoo gives the whole company's
+    value split it between them, so Alphabet is not counted twice. Members without a value drop out."""
+    by_cik = {}
+    for m in members:
+        if caps.get(m["symbol"]):
+            by_cik.setdefault(m["cik"] or m["symbol"], []).append(m["symbol"])
+    value = {}
+    for symbols in by_cik.values():
+        vals = [caps[s] for s in symbols]
+        same = len(symbols) > 1 and max(vals) <= min(vals) * 1.02
+        for s in symbols:
+            value[s] = caps[s] / len(symbols) if same else caps[s]
+    total = sum(value.values())
+    return [dict(symbol=m["symbol"], name=m["name"], sector=m["sector"], weight=value[m["symbol"]] / total * 100)
+            for m in members if m["symbol"] in value] if total else []
 
 
 def parse_news(items, limit=3):
@@ -498,6 +530,9 @@ def stock_movers(data, index_rows=None):
         total = sum(r["contrib"] for r in rows)
         sectors = sorted((dict(sector=s, points=round(pts, 3), ret=round(pts / share, 2) if share else None, stocks=n)
                           for s, (pts, share, n) in groups.items()), key=lambda s: -s["points"])
+        for s in sectors:  # the members that did most of each sector's move, either way
+            inside = sorted((r for r in rows if (sector_name(r["sector"]) or r["sector"] or "Other") == s["sector"]), key=lambda r: -abs(r["contrib"]))
+            s["drivers"] = [dict(symbol=r["symbol"], name=r["name"], ret=round(r["ret"] * 100, 2), contrib=round(r["contrib"], 3)) for r in inside[:3]]
         out = [dict(r, ret=round(r["ret"] * 100, 2), contrib=round(r["contrib"], 3)) for r in rows]
         by_ret, by_contrib = sorted(out, key=lambda r: -r["ret"]), sorted(out, key=lambda r: -r["contrib"])
         moved = index.get(start) and index.get(end)
@@ -510,7 +545,8 @@ def stock_movers(data, index_rows=None):
                             takers=[r for r in by_contrib[::-1][:MOVERS_ADDERS] if r["contrib"] < 0], sectors=sectors))
     if not periods:
         return None
-    return dict(periods=periods, holdings_date=data.get("holdings_date"), live=bool(data.get("live")), news=data.get("news") or {})
+    return dict(periods=periods, holdings_date=data.get("holdings_date"), holdings_source=data.get("holdings_source"),
+                live=bool(data.get("live")), news=data.get("news") or {})
 
 
 def sector_reads(factors):
@@ -750,7 +786,8 @@ def build_snapshot(raw, today):
     movers = None
     if raw.get("movers"):
         try:
-            movers = stock_movers(raw["movers"], raw.get("sp500"))
+            got = raw["movers"]
+            movers = json.loads(json.dumps(got["built"])) if "built" in got else stock_movers(got, raw.get("sp500"))
             if movers:
                 movers = read_movers(movers, sector_reads(factors))
         except Exception as e:  # prices from outside FRED: a bad file costs this panel, never the board
@@ -845,15 +882,49 @@ def sector_history():
     return closes
 
 
+def market_caps(yfinance, symbols):
+    """Market values for the given symbols from Yahoo: a few pages of its US screener, largest first, then one quote
+    each for any it did not cover."""
+    wanted, caps = set(symbols), {}
+    try:
+        query = yfinance.EquityQuery("and", [yfinance.EquityQuery("eq", ["region", "us"]),
+                                             yfinance.EquityQuery("gte", ["intradaymarketcap", 2000000000])])
+        for page in range(12):
+            with YAHOO_LOCK:
+                quotes = (yfinance.screen(query, offset=page * 250, size=250, sortField="intradaymarketcap", sortAsc=False) or {}).get("quotes") or []
+            for q in quotes:
+                if q.get("symbol") in wanted and q.get("marketCap"):
+                    caps[q["symbol"]] = float(q["marketCap"])
+            if len(quotes) < 250 or wanted <= set(caps):
+                break
+    except Exception:
+        pass  # an older yfinance without the screener: the quotes below cover everything
+    for symbol in symbols:
+        if symbol not in caps:
+            try:
+                with YAHOO_LOCK:
+                    value = yfinance.Ticker(symbol).fast_info["marketCap"]
+                if value:
+                    caps[symbol] = float(value)
+            except Exception:
+                pass
+    return caps
+
+
 def movers_history():
-    """S&P 500 members and their weights, three months of daily closes for each, and headlines for the biggest movers."""
-    request = urllib.request.Request(SP500_HOLDINGS, headers={"User-Agent": "Mozilla/5.0 (macro-terminal, local)"})
+    """S&P 500 members and their weights, three months of daily closes for each, and headlines for the biggest movers.
+    Run by the GitHub build. A local copy calls hosted_movers instead, so stock prices never come from this computer."""
+    request = urllib.request.Request(SP500_LIST, headers=CONTACT)
     with urllib.request.urlopen(request, timeout=30, context=SSL) as r:
-        asof, holdings = parse_holdings(r.read(5000000).decode("utf-8-sig", "replace"))
+        members = parse_constituents(r.read(8000000).decode("utf-8", "replace"))
     try:
         import yfinance
     except ImportError:
         raise RuntimeError("Needs the yfinance package. In Terminal: python3 -m pip install yfinance") from None
+    holdings = member_weights(members, market_caps(yfinance, [m["symbol"] for m in members]))
+    if len(holdings) < 400:
+        raise RuntimeError("Yahoo returned market values for only %d S&P 500 members. It tries again at the next scheduled refresh." % len(holdings))
+    asof, source = date.today().isoformat(), "Wikipedia's list of S&P 500 members, sized by market value from Yahoo Finance"
     symbols = [h["symbol"] for h in holdings]
     with YAHOO_LOCK:  # one batch download for all ~500, which yfinance spreads over its own threads
         frame = yfinance.download(symbols, period="3mo", auto_adjust=False, progress=False, threads=True, group_by="column")["Close"]
@@ -864,7 +935,7 @@ def movers_history():
     if sum(len(rows) > 1 for rows in closes.values()) < 400:
         raise RuntimeError("Yahoo returned prices for too few S&P 500 stocks. It tries again at the next scheduled refresh.")
     now, last = ny_now(), max(rows[-1][0] for rows in closes.values() if rows)
-    data = dict(holdings=holdings, holdings_date=asof, closes=closes,
+    data = dict(holdings=holdings, holdings_date=asof, holdings_source=source, closes=closes,
                 live=last == now.date().isoformat() and (now.hour, now.minute) < (16, 0))  # built while the market is open
     news = {}
     for symbol in headline_picks(stock_movers(data)):
@@ -877,6 +948,16 @@ def movers_history():
             pass  # headlines are a courtesy: a symbol without them still shows its move
     data["news"] = news
     return data
+
+
+def hosted_movers():
+    """The movers as the hosted copy last built them, so a local copy sends no stock requests from this computer."""
+    request = urllib.request.Request(HOSTED_SNAPSHOT, headers=CONTACT)
+    with urllib.request.urlopen(request, timeout=20, context=SSL) as r:
+        built = json.load(r).get("movers")
+    if not built:
+        raise RuntimeError("The hosted copy has no stock movers yet. They appear here after its next rebuild.")
+    return dict(built=built)
 
 
 def fed_feed():
@@ -918,7 +999,7 @@ def fetch_all(key, today):
     with ThreadPoolExecutor(6) as pool:  # FRED allows 120 requests a minute; this run makes about 70
         # Not FRED: optional, never fatal.
         sides = {"sp500": pool.submit(sp500_history), "sectors": pool.submit(sector_history), "fed": pool.submit(fed_feed),
-                 "movers": pool.submit(movers_history)}
+                 "movers": pool.submit(movers_history if HOSTED else hosted_movers)}
         for sid, got in pool.map(observations, wanted.items()):
             if isinstance(got, Exception):
                 raw["errors"][sid] = str(got)

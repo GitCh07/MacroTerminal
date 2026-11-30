@@ -28,8 +28,10 @@ when you return to the tab. Data is kept in `cache.json`.
 
 Its own tab, Movers, beside the macro read and not part of any score (the Board keeps a one-line summary): for the last day, week or month, the S&P 500's
 move, how many members rose and fell, the stocks that added or took away the most points, the top 10 gainers and
-losers, and recent Yahoo Finance headlines for the biggest movers. Members and their weights come from the daily
-holdings file of iShares' S&P 500 fund (IVV); prices come from Yahoo through yfinance, like the sector panel. A
+losers, and recent Yahoo Finance headlines for the biggest movers. Members come from Wikipedia's list of S&P 500 companies, each
+weighted by its market value from Yahoo; prices come from Yahoo through yfinance, like the sector panel. The GitHub
+build makes these requests (about 500 price downloads, a few screener pages and a handful of quotes and headlines);
+run locally, the terminal reads the movers from the hosted page instead, so your computer sends no stock requests. A
 stock's contribution is its weight at the start of the period times its return, so the contributions add up to the
 index's move, and the panel shows that sum beside the index's own figure as a check. Each sector gets a macro
 read scored exactly like a market on the Board, from the same indicator votes, with weights in `SECTOR_MACRO`; the

@@ -97,6 +97,17 @@ SAMPLE_SECTORS = ["Information Technology", "Information Technology", "Informati
                   "Health Care", "Industrials", "Energy", "Consumer Staples", "Utilities", "Real Estate", "Materials"]
 
 
+def wiki_page(n):
+    """A cut-down copy of Wikipedia's S&P 500 list: n members, the last one Berkshire's B shares."""
+    head = "<tr><th>Symbol</th><th>Security</th><th>GICS Sector</th><th>GICS Sub-Industry</th><th>Headquarters Location</th><th>Date added</th><th>CIK</th><th>Founded</th></tr>"
+    rows = "".join('<tr><td><a href="https://www.nyse.com/quote/XNYS:T%03d">T%03d</a></td><td><a href="/wiki/C">Company %d Inc.</a></td><td>Industrials</td>'
+                   "<td>Machinery</td><td>Somewhere</td><td>2001-01-01</td><td>%010d</td><td>1900</td></tr>\n" % (k, k, k, k) for k in range(n - 1))
+    rows += "<tr><td>BRK.B</td><td>Berkshire Hathaway</td><td>Financials</td><td>Insurance</td><td>Omaha</td><td>2010-02-16</td><td>0001067983</td><td>1839</td></tr>"
+    return ('<html><body><table class="wikitable"><tr><td>other table</td></tr></table>'
+            '<table class="wikitable sortable" id="constituents"><tbody>%s%s</tbody></table>'
+            '<table id="changes"><tr><th>Symbol</th></tr><tr><td>XXX</td></tr></table></body></html>' % (head, rows))
+
+
 def fake_movers(days, rng):
     """Forty made-up S&P 500 members on the given days, the first running well ahead. Shapes only, not real prices."""
     holdings, closes = [], {}
@@ -344,26 +355,8 @@ class Movers(unittest.TestCase):
         self.assertEqual(mt.headline_picks(mt.stock_movers(data, index)), ["AAA", "CCC", "BBB"])
         self.assertEqual(mt.headline_picks(None), [])
 
-    def test_holdings_file(self):
-        head = 'iShares Core S&P 500 ETF\nFund Holdings as of,"Nov 26, 2026"\nInception Date,"May 15, 2000"\n\xa0\n'
-        cols = "Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Notional Value,Quantity,Price,Location\n"
-        rows = ''.join('"T%03d","COMPANY %d","Industrials","Equity","1,000.00","0.20","1,000.00","10.00","100.00","United States"\n' % (n, n) for n in range(420))
-        rows += '"BRKB","BERKSHIRE HATHAWAY INC CLASS B","Financials","Equity","9,000.00","1.60","9,000.00","2.00","450.00","United States"\n'
-        rows += '"USD","USD CASH","Cash and/or Derivatives","Cash","500.00","0.03","500.00","500.00","100.00","United States"\n'
-        rows += '"ESZ6","S&P500 EMINI DEC 26","Cash and/or Derivatives","Futures","0.00","0.00","9,000.00","3.00","6800.00","United States"\n'
-        asof, got = mt.parse_holdings(head + cols + rows + '\n"The content contained herein is owned or licensed by BlackRock."\n')
-        self.assertEqual(asof, "2026-11-26")
-        self.assertEqual(len(got), 421)
-        self.assertEqual(got[-1], dict(symbol="BRK-B", name="BERKSHIRE HATHAWAY INC CLASS B", sector="Financials", weight=1.6))
-        with self.assertRaises(RuntimeError):
-            mt.parse_holdings("<html>Access denied</html>")
-        with self.assertRaises(RuntimeError):
-            mt.parse_holdings(cols + rows.split("\n", 1)[0])
-
-    def test_movers_history_reads_the_holdings_prices_and_headlines(self):
-        cols = "Ticker,Name,Sector,Asset Class,Market Value,Weight (%)\n"
-        csv_text = "﻿iShares Core S&P 500 ETF\nFund Holdings as of,\"Nov 26, 2026\"\n\n" + cols + "".join(
-            '"T%03d","COMPANY %d","Industrials","Equity","1.00","%.2f"\n' % (n, n, 0.5 if n else 5) for n in range(410))
+    def test_movers_history_reads_members_values_prices_and_headlines(self):
+        page = wiki_page(410)
         days = [datetime(2026, 9, 1) + timedelta(days=i) for i in range(80)]
 
         class Column:
@@ -374,9 +367,19 @@ class Movers(unittest.TestCase):
         class Frame(dict):
             pass
 
-        asked = {}
+        asked = {"screens": 0, "quotes": 0}
 
         class Fake:
+            @staticmethod
+            def EquityQuery(op, operands):
+                return (op, operands)
+
+            @staticmethod
+            def screen(query, offset=0, size=250, **kw):
+                asked["screens"] += 1
+                everyone = [dict(symbol="T%03d" % n, marketCap=1e9 * (500 - n)) for n in range(405)] + [dict(symbol="NOTMEMBER", marketCap=9e12)]
+                return {"quotes": everyone[offset:offset + size]}
+
             @staticmethod
             def download(symbols, **kw):
                 asked.update(kw, n=len(symbols))
@@ -384,13 +387,14 @@ class Movers(unittest.TestCase):
 
             @staticmethod
             def Ticker(symbol):
-                return type("T", (), {"news": [{"content": {"title": symbol + " news", "pubDate": "2026-11-19T10:00:00Z",
+                asked["quotes"] += 1
+                return type("T", (), {"fast_info": {"marketCap": 1e9}, "news": [{"content": {"title": symbol + " news", "pubDate": "2026-11-19T10:00:00Z",
                                                             "canonicalUrl": {"url": "https://example.com/" + symbol}}}]})()
 
         class Reply:
             def __enter__(self): return self
             def __exit__(self, *a): return False
-            def read(self, n): return csv_text.encode("utf-8")
+            def read(self, n): return page.encode("utf-8")
 
         saved, opener = sys.modules.get("yfinance"), mt.urllib.request.urlopen
         try:
@@ -402,10 +406,58 @@ class Movers(unittest.TestCase):
             sys.modules.pop("yfinance", None)
             if saved:
                 sys.modules["yfinance"] = saved
+        self.assertEqual(asked["screens"], 2)  # 405 of the 410 members over two pages, then one quote for each of the rest
         self.assertEqual((asked["n"], asked["auto_adjust"]), (410, False))
-        self.assertEqual((len(data["closes"]), data["holdings_date"], data["live"]), (409, "2026-11-26", False))
+        self.assertEqual(asked["quotes"], 5 + len(data["news"]))
+        self.assertEqual(len(data["closes"]), 409)
+        self.assertAlmostEqual(sum(h["weight"] for h in data["holdings"]), 100, places=6)
+        self.assertIn("Wikipedia", data["holdings_source"])
         self.assertEqual(list(data["news"]), ["T000"])  # only T000 moved, so it is the one pick with headlines
         self.assertEqual(mt.stock_movers(data)["periods"][0]["adders"][0]["symbol"], "T000")
+
+    def test_constituents_page(self):
+        got = mt.parse_constituents(wiki_page(420))
+        self.assertEqual(len(got), 420)
+        self.assertEqual(got[0], dict(symbol="T000", name="Company 0 Inc.", sector="Industrials", cik="0000000000"))
+        self.assertEqual(got[-1]["symbol"], "BRK-B")  # Yahoo writes the share-class dot as a dash
+        with self.assertRaises(RuntimeError):
+            mt.parse_constituents("<html><p>Please try again later</p></html>")
+        with self.assertRaises(RuntimeError):
+            mt.parse_constituents(wiki_page(20))
+
+    def test_share_classes_are_not_counted_twice(self):
+        members = [dict(symbol="GOOGL", name="Alphabet Inc. (Class A)", sector="Communication Services", cik="1652044"),
+                   dict(symbol="GOOG", name="Alphabet Inc. (Class C)", sector="Communication Services", cik="1652044"),
+                   dict(symbol="NWSA", name="News Corp (Class A)", sector="Communication Services", cik="1564708"),
+                   dict(symbol="NWS", name="News Corp (Class B)", sector="Communication Services", cik="1564708"),
+                   dict(symbol="AAA", name="AAA", sector="Industrials", cik="1"), dict(symbol="ZZZ", name="ZZZ", sector="Industrials", cik="2")]
+        caps = {"GOOGL": 400.0, "GOOG": 400.0, "NWSA": 10.0, "NWS": 5.0, "AAA": 190.0}  # Alphabet: the whole company on each; News Corp: per class
+        w = {h["symbol"]: h["weight"] for h in mt.member_weights(members, caps)}
+        self.assertEqual(set(w), {"GOOGL", "GOOG", "NWSA", "NWS", "AAA"})  # no value, no weight
+        self.assertAlmostEqual(w["GOOGL"], 200 / 605 * 100)
+        self.assertAlmostEqual(w["NWS"], 5 / 605 * 100)
+        self.assertAlmostEqual(sum(w.values()), 100)
+
+    def test_a_local_copy_reads_the_movers_from_the_hosted_copy(self):
+        built = mt.build_snapshot(fake_raw(), TODAY)["movers"]
+
+        class Reply:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, *a): return json.dumps({"movers": built}).encode()
+
+        opener, seen = mt.urllib.request.urlopen, []
+        try:
+            mt.urllib.request.urlopen = lambda request, **kw: seen.append(request.full_url) or Reply()
+            got = mt.hosted_movers()
+        finally:
+            mt.urllib.request.urlopen = opener
+        self.assertEqual(seen, [mt.HOSTED_SNAPSHOT])
+        raw = fake_raw()
+        raw["movers"] = got
+        s = mt.build_snapshot(raw, TODAY)
+        self.assertEqual(s["movers"]["periods"][0]["gainers"], built["periods"][0]["gainers"])
+        self.assertEqual(s["movers"]["periods"][0]["fit"], built["periods"][0]["fit"])
 
     def test_headlines_in_both_layouts_and_only_https(self):
         new = [{"id": "1", "content": {"title": " Nvidia  rallies ", "pubDate": "2026-11-24T14:00:00Z", "provider": {"displayName": "Reuters"},
