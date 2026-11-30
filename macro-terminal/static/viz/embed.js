@@ -36,7 +36,9 @@
   }
 
   addEventListener("message", (e) => {
-    if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin || e.data?.mtviz !== "height") return;
+    if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
+    if (e.data?.mtviz === "market" && /^[a-z0-9]{1,12}$/.test(e.data.id)) { location.hash = "board/" + e.data.id; return; }  // a market picked in the replay
+    if (e.data?.mtviz !== "height") return;
     frame.style.height = e.data.h + "px";
     host.querySelector(".replay__wait")?.remove();
   });

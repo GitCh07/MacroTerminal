@@ -39,6 +39,13 @@ panel shows which sectors moved with that read and which against it, and how man
 Prices never feed back into a score. Optional like the other Yahoo
 panels: if it fails, the rest of the terminal is unaffected.
 
+## Interacting with the charts
+
+Hover or tab to any bar or stock row for its figures in a tooltip. On the Board, select a sector in "Sector moves,
+last month" to open its biggest movers on the Movers tab; in the bias replay, click a market to open what drives it.
+Bars grow out of their zero line once when new data or a new period arrives, then stay still; Method has an
+Animations switch, and the system's reduce-motion setting always turns it off.
+
 ## Replays
 
 Board and Rates each end with a closed section. Nothing for it loads until you open it, so the

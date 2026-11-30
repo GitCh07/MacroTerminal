@@ -92,7 +92,8 @@ export function hover(s, html) {
     if (!body) return;
     tip.innerHTML = body;
     const left = x + 14 + tip.offsetWidth > s.w ? x - 14 - tip.offsetWidth : x + 14;
-    tip.style.transform = `translate(${Math.max(0, left)}px, ${Math.max(0, y - tip.offsetHeight - 10)}px)`;
+    const top = y - tip.offsetHeight - 14 >= 0 ? y - tip.offsetHeight - 14 : y + 18;  // above the pointer, or below it, never over the row it reads
+    tip.style.transform = `translate(${Math.max(0, left)}px, ${top}px)`;
   });
   s.canvas.addEventListener("pointerleave", () => { tip.hidden = true; });
 }
@@ -378,12 +379,16 @@ export function bars(el, cfg) {
   const box = { l: cfg.left || 120, fixed: !!cfg.left, r: 64, t: 4, b: 26 };
   const [lo, hi] = cfg.domain;
   const x = (v) => box.l + ((v - lo) / (hi - lo)) * (s.w - box.l - box.r);
-  let state = { i: cfg.frames.length - 1, f: 0 };
+  let state = { i: cfg.frames.length - 1, f: 0 }, lit = -1;  // lit: the row under the pointer
 
   s.draw = () => {
     const { ctx } = s, { i, f } = state;
     ctx.clearRect(0, 0, s.w, s.h);
     fitLabels(ctx, box, cfg.rows);
+    if (lit >= 0) {  // the hovered row lifts, so the reader sees which one the readout and a click refer to
+      ctx.fillStyle = token("v-rule");
+      ctx.fillRect(0, box.t + lit * rowH + 1, s.w, rowH - 2);
+    }
     for (const t of niceTicks(lo, hi, 4)) {
       line(ctx, [[Math.round(x(t)) + 0.5, box.t], [Math.round(x(t)) + 0.5, s.h - box.b]], token(t === 0 ? "v-ink-2" : "v-rule"), 1);
       ctx.fillStyle = token("v-muted"); ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
@@ -414,8 +419,13 @@ export function bars(el, cfg) {
     const ri = Math.floor((my - box.t) / rowH);
     if (ri < 0 || ri >= cfg.rows.length) return null;
     const vals = cfg.frames[state.i][ri];
-    return `<strong>${esc(cfg.rows[ri])}: ${cfg.totals[state.i][ri].toFixed(2)}</strong>` + cfg.parts.map((p, k) => `<span><i class="v-key" style="--key:${p.color}"></i>${esc(p.label)} ${vals[k] == null ? "not used" : (vals[k] >= 0 ? "+" : "") + vals[k].toFixed(2)}</span>`).join("");
+    return `<strong>${esc(cfg.rows[ri])}: ${(cfg.totals[state.i][ri] > 0 ? "+" : "") + cfg.totals[state.i][ri].toFixed(2)}</strong>` + cfg.parts.map((p, k) => `<span><i class="v-key" style="--key:${p.color}"></i>${esc(p.label)} ${vals[k] == null ? "not used" : (vals[k] >= 0 ? "+" : "") + vals[k].toFixed(2)}</span>`).join("")
+      + (cfg.onPick ? `<span>Click for what drives it now</span>` : "");
   });
+  const rowAt = (e) => { const r = s.canvas.getBoundingClientRect(), ri = Math.floor((e.clientY - r.top - box.t) / rowH); return ri >= 0 && ri < cfg.rows.length ? ri : -1; };
+  s.canvas.addEventListener("pointermove", (e) => { const ri = rowAt(e); if (ri !== lit) { lit = ri; s.canvas.style.cursor = cfg.onPick && ri >= 0 ? "pointer" : ""; s.draw(); } });
+  s.canvas.addEventListener("pointerleave", () => { if (lit >= 0) { lit = -1; s.draw(); } });
+  if (cfg.onPick) s.canvas.addEventListener("click", (e) => { const ri = rowAt(e); if (ri >= 0) cfg.onPick(ri); });
   return { show(i, f) { state = { i, f }; s.draw(); } };
 }
 

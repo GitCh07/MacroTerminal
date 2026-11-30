@@ -344,6 +344,17 @@ class Movers(unittest.TestCase):
         self.assertTrue(all("read" in r for r in day["gainers"]))
         self.assertEqual(day["fit"]["with_read"] + day["fit"]["against"], sum(x["fit"] is not None for x in day["sectors"]))
 
+    def test_the_sector_chart_carries_reads_and_drivers(self):
+        s = mt.build_snapshot(fake_raw(), TODAY)
+        tech = next(r for r in s["sectors"]["sectors"] if r["symbol"] == "XLK")
+        self.assertEqual(tech["sector"], "Information Technology")  # the fund's "Technology" label, matched
+        reads = {r["sector"]: r for r in s["sector_reads"]}
+        self.assertEqual(tech["read"]["score"], reads["Information Technology"]["score"])
+        month = next(p for p in s["movers"]["periods"] if p["key"] == "month")
+        self.assertEqual(tech["drivers"], next(x for x in month["sectors"] if x["sector"] == "Information Technology")["drivers"])
+        self.assertTrue(all(len(x["drivers"]) <= 3 for x in month["sectors"]))
+        self.assertTrue(all(r["sector"] for r in s["sectors"]["sectors"]))
+
     def test_without_the_index_the_stocks_set_the_dates(self):
         data, _ = self.market()
         day = mt.stock_movers(data)["periods"][0]

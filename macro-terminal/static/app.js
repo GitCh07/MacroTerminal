@@ -212,14 +212,52 @@ function midterm() {
     <details><summary>Every window since 1950</summary><div class="scroll"><table><thead><tr><th>Election day</th><th class="num">12-month return</th><th class="num">Worst drop inside</th></tr></thead><tbody>${rows}</tbody></table></div></details></section>`;
 }
 
+// ---------- interaction: one tooltip for every bar and row that carries data-tip ----------
+// data-tip holds {value, label, lines}. It is written with textContent, never as markup: names come from outside sources.
+const tipAttr = (d) => ` data-tip="${esc(JSON.stringify(d))}"`;
+const tip = Object.assign(document.createElement("div"), { className: "tip", hidden: true });
+tip.setAttribute("role", "tooltip");
+document.body.append(tip);
+function showTip(el, x, y) {
+  let d;
+  try { d = JSON.parse(el.dataset.tip); } catch (e) { return; }
+  const part = (tag, text, cls) => { const n = document.createElement(tag); n.textContent = text; if (cls) n.className = cls; return n; };
+  tip.replaceChildren(part("strong", d.value), part("span", d.label, "tip__label"), ...(d.lines || []).filter(Boolean).map((l) => part("span", l)));
+  tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  const left = x + 16 + r.width > innerWidth - 8 ? x - 16 - r.width : x + 16, top = y - r.height - 12 < 8 ? y + 20 : y - r.height - 12;
+  tip.style.transform = `translate(${Math.max(8, left).toFixed(0)}px, ${top.toFixed(0)}px)`;
+}
+let tipFocus = null;  // a row the keyboard is on keeps its tooltip, which follows it as the page scrolls
+const tipAtFocus = () => { const r = tipFocus.getBoundingClientRect(); showTip(tipFocus, r.left + Math.min(r.width, 240) / 2, r.top); };
+app.addEventListener("pointermove", (e) => { const t = e.target.closest("[data-tip]"); tipFocus = null; if (t) showTip(t, e.clientX, e.clientY); else tip.hidden = true; });
+app.addEventListener("pointerleave", () => { tip.hidden = true; });
+app.addEventListener("focusin", (e) => { const t = e.target.closest("[data-tip]"); if (t && t.matches(":focus-visible, :focus-visible *, :has(:focus-visible)")) { tipFocus = t; tipAtFocus(); } });
+app.addEventListener("focusout", () => { tipFocus = null; tip.hidden = true; });
+addEventListener("scroll", () => { if (tipFocus) tipAtFocus(); else tip.hidden = true; }, { passive: true });
+
+// Bars grow out of their zero line once, when new data or a new period arrives; the page is still otherwise.
+const motionOn = () => document.documentElement.dataset.motion !== "off" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+let animate = true;
+// A bar from its zero line: positive values grow rightward from it, negative leftward. i staggers the grow-in.
+const hbar = (v, pos, i, extra = "") => `<div class="hbar" aria-hidden="true"><span class="${v >= 0 ? "pos" : "neg"}" style="left:${pos(Math.min(0, v))}%;width:${(Math.abs(+pos(v) - +pos(0))).toFixed(1)}%;--i:${i}"></span><i class="hbar__zero" style="left:${pos(0)}%"></i>${extra}</div>`;
+const scaleOf = (values) => { const all = values.concat([0]), lo = Math.min(...all), span = (Math.max(...all) - lo) || 1; return (v) => (((v - lo) / span) * 100).toFixed(1); };
+const leanWord = (fit) => fit == null ? "" : fit ? ", and it moved with it" : ", and it moved against it";
+
 function sectorBars(sec) {
-  const all = sec.sectors.map((r) => r.ret).concat(sec.market == null ? [] : [sec.market], [0]);
-  const lo = Math.min(...all), span = (Math.max(...all) - lo) || 1, pos = (v) => (((v - lo) / span) * 100).toFixed(1);
+  const pos = scaleOf(sec.sectors.map((r) => r.ret).concat(sec.market == null ? [] : [sec.market]));
   const mark = sec.market == null ? "" : `<i class="hbar__ref" style="left:${pos(sec.market)}%"></i>`;
-  return `<ul class="bars">${sec.sectors.map((r) => `<li><span>${esc(r.label)}</span>
-    <div class="hbar" aria-hidden="true"><span class="${r.ret >= 0 ? "pos" : "neg"}" style="left:${pos(Math.min(0, r.ret))}%;width:${((Math.abs(r.ret) / span) * 100).toFixed(1)}%"></span><i class="hbar__zero" style="left:${pos(0)}%"></i>${mark}</div>
-    <span class="measured">${signed(r.ret, 1)}%</span></li>`).join("")}</ul>
-    <p class="card__note muted">SPDR sector funds, price return over the month to ${day(sec.date)}.${sec.market == null ? "" : ` The dashed line is the S&amp;P 500 fund at ${signed(sec.market, 1)}%.`}</p>`;
+  const rows = sec.sectors.map((r, i) => {
+    const tipData = { value: `${signed(r.ret, 1)}%`, label: `${r.label}, over the month`, lines: [
+      sec.market == null ? "" : `${signed(r.ret - sec.market, 1)} points against the S&P 500 fund (${signed(sec.market, 1)}%)`,
+      r.read ? `Macro read: ${r.read.bias.toLowerCase()} (${signed(r.read.score, 2)})${leanWord(r.fit)}` : "",
+      (r.drivers || []).length ? "Biggest movers in it: " + r.drivers.map((x) => `${x.symbol} ${signed(x.ret, 1)}%`).join(", ") : "",
+      S.movers ? "Select to see its stocks on the Movers tab" : ""] };
+    return `<li><button type="button" class="bar-row" data-sector-open="${esc(r.sector || "")}"${tipAttr(tipData)}><span>${r.read ? dot(r.read.bias, `${r.label}: macro read ${r.read.bias.toLowerCase()}`) : ""}${esc(r.label)}</span>
+    ${hbar(r.ret, pos, i, mark)}<span class="measured">${signed(r.ret, 1)}%</span></button></li>`;
+  }).join("");
+  return `<ul class="bars bars--click">${rows}</ul>
+    <p class="card__note muted">SPDR sector funds, price return over the month to ${day(sec.date)}.${sec.market == null ? "" : ` The dashed line is the S&amp;P 500 fund at ${signed(sec.market, 1)}%.`} The dot is the sector's macro read; select a sector for what drove it.</p>`;
 }
 
 // ---------- the S&P 500's movers: stock prices beside the macro read, never part of its scores ----------
@@ -228,19 +266,22 @@ let moverPeriod = store.get("movers", "day");
 const pct = (v, dp = 1) => `<span class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${signed(v, dp)}%</span>`;
 const leanCls = (score) => score >= 0.2 ? "pos" : score <= -0.2 ? "neg" : "";
 const biasChip = (b, score) => `<span class="chip ${leanCls(score) ? "chip--" + leanCls(score) : ""}">${esc(b)}</span>`;
-// A dot before a stock's name: its sector's macro read, from the same votes as the markets above.
-const readDot = (r) => r.read ? `<i class="read-dot read-dot--${r.read === "Neutral" ? "flat" : /bull/i.test(r.read) ? "pos" : "neg"}" title="${esc(r.sector)}: macro read ${esc(r.read.toLowerCase())}"></i>` : `<i class="read-dot"></i>`;
+// A dot before a name: its sector's macro read, from the same votes as the markets on the Board.
+function dot(bias, title) { return `<i class="read-dot read-dot--${bias === "Neutral" ? "flat" : /bull/i.test(bias) ? "pos" : "neg"}" title="${esc(title)}"></i>`; }
+const readDot = (r) => r.read ? dot(r.read, `${r.sector}: macro read ${r.read.toLowerCase()}`) : `<i class="read-dot"></i>`;
+const stockTip = (r, lead) => tipAttr({ value: lead, label: `${r.symbol} · ${r.name}`, lines: [
+  `Return ${signed(r.ret, 1)}% · ${signed(r.contrib, 2)} points of the index's move`,
+  r.sector ? `${r.sector}${r.read ? `, macro read ${r.read.toLowerCase()}` : ""}` : ""] });
+let openSector = null;  // the sector expanded in the Movers table
 const quote = (r) => `<a class="ticker" href="https://finance.yahoo.com/quote/${encodeURIComponent(r.symbol)}" target="_blank" rel="noopener">${esc(r.symbol)}</a>`;
 
 function contribBars(rows) {
-  const all = rows.map((r) => r.contrib).concat([0]), lo = Math.min(...all), span = (Math.max(...all) - lo) || 1;
-  const pos = (v) => (((v - lo) / span) * 100).toFixed(1);
-  return `<ul class="bars bars--movers">${rows.map((r) => `<li>${quote(r)}<span class="movers__name muted">${readDot(r)}${esc(r.name)}</span>
-    <div class="hbar" aria-hidden="true"><span class="${r.contrib >= 0 ? "pos" : "neg"}" style="left:${pos(Math.min(0, r.contrib))}%;width:${((Math.abs(r.contrib) / span) * 100).toFixed(1)}%"></span><i class="hbar__zero" style="left:${pos(0)}%"></i></div>
-    <span class="measured">${signed(r.contrib, 2)}</span><span class="measured">${pct(r.ret)}</span></li>`).join("")}</ul>`;
+  const pos = scaleOf(rows.map((r) => r.contrib));
+  return `<ul class="bars bars--movers">${rows.map((r, i) => `<li tabindex="0"${stockTip(r, `${signed(r.contrib, 2)} pts`)}>${quote(r)}<span class="movers__name muted">${readDot(r)}${esc(r.name)}</span>
+    ${hbar(r.contrib, pos, i)}<span class="measured">${signed(r.contrib, 2)}</span><span class="measured">${pct(r.ret)}</span></li>`).join("")}</ul>`;
 }
 
-const moverList = (rows) => `<ol class="movers__list">${rows.map((r) => `<li>${quote(r)}<span class="movers__name muted">${readDot(r)}${esc(r.name)}</span><span class="measured">${pct(r.ret)}</span></li>`).join("")}</ol>`;
+const moverList = (rows) => `<ol class="movers__list">${rows.map((r) => `<li tabindex="0"${stockTip(r, `${signed(r.ret, 1)}%`)}>${quote(r)}<span class="movers__name muted">${readDot(r)}${esc(r.name)}</span><span class="measured">${pct(r.ret)}</span></li>`).join("")}</ol>`;
 
 function movers() {
   const M = S.movers, head = `<h1>What moved the S&amp;P 500</h1>`;
@@ -270,10 +311,12 @@ function movers() {
       <div><h3>Top losers</h3>${moverList(p.losers)}</div>
       <div class="movers__sectors"><h3>Sectors against the macro read</h3>
         <div class="scroll"><table><thead><tr><th>Sector</th><th>Macro read today</th><th class="num">Points of the move</th><th class="num">Sector return</th><th class="num">Stocks</th><th>Moved with the read?</th></tr></thead>
-        <tbody>${p.sectors.map((s) => `<tr><th scope="row">${esc(s.sector)}</th><td>${s.read ? `${biasChip(s.read.bias, s.read.score)} <span class="measured muted">${signed(s.read.score, 2)}</span>` : '<span class="muted">not scored</span>'}</td>
+        <tbody>${p.sectors.map((s) => `<tr class="${s.sector === openSector ? "is-open" : ""}"><th scope="row"><button class="rowbtn" type="button" aria-expanded="${s.sector === openSector}" data-sector-row="${esc(s.sector)}">${esc(s.sector)}</button></th><td>${s.read ? `${biasChip(s.read.bias, s.read.score)} <span class="measured muted">${signed(s.read.score, 2)}</span>` : '<span class="muted">not scored</span>'}</td>
           <td class="num">${signed(s.points, 2)}</td><td class="num">${s.ret == null ? "n/a" : pct(s.ret)}</td><td class="num">${s.stocks}</td>
-          <td>${s.fit == null ? `<span class="muted">${s.read ? "No lean to meet" : ""}</span>` : s.fit ? "With it" : "Against it"}</td></tr>`).join("")}</tbody></table></div>
-        <p class="card__note muted">Each sector's read is scored like a market on the Board: the same indicator votes, weighted by the sector weights listed under Method. A sector moved with the read when it reads bullish and added points, or bearish and took them away. This uses today's read for the whole period and describes the move; it does not test the model.</p></div>
+          <td>${s.fit == null ? `<span class="muted">${s.read ? "No lean to meet" : ""}</span>` : s.fit ? "With it" : "Against it"}</td></tr>
+          ${s.sector === openSector ? `<tr class="detail"><td colspan="6"><p class="muted">Biggest movers in ${esc(s.sector)}, by points of the index, over the ${esc(p.label.toLowerCase())}:</p><ul class="drivers">${(s.drivers || []).map((x) =>
+            `<li>${quote(x)}<span class="movers__name muted">${esc(x.name)}</span><span class="measured">${pct(x.ret)}</span><span class="measured">${signed(x.contrib, 2)} pts</span></li>`).join("") || '<li class="muted">No member data for this sector.</li>'}</ul></td></tr>` : ""}`).join("")}</tbody></table></div>
+        <p class="card__note muted">Select a sector for its biggest movers. Each sector's read is scored like a market on the Board: the same indicator votes, weighted by the sector weights listed under Method. A sector moved with the read when it reads bullish and added points, or bearish and took them away. This uses today's read for the whole period and describes the move; it does not test the model.</p></div>
       ${news ? `<div class="movers__news"><h3>In the headlines</h3><ul class="movers__stories">${news}</ul>
         <p class="card__note muted">Recent headlines from Yahoo Finance for the biggest movers of the day and week, unchecked and unranked. Read them as context, not as the cause.</p></div>` : ""}
     </div>
@@ -482,6 +525,8 @@ function method() {
     <h2>What this cannot tell you</h2>
     <p>It reads macro data only: no valuations, positioning, earnings or price trend. Strong jobs data is scored as good for stocks, which fails when the Fed is tightening into strength. The regime map and the recession checks are published models with well-known misses. The 12-month recession chance applies the New York Fed's published coefficients to the last month of the 10-year minus 3-month spread, so it can sit slightly off the Fed's own monthly figure. Use it to frame a view, then test that view elsewhere.</p>
   </section>
+  <section><h2>Animations</h2><p>Bars grow out of their zero line once when new data or a new period arrives, then stay still. Your system's reduce-motion setting always turns this off.</p>
+    <div class="seg" role="group" aria-label="Animations">${["on", "off"].map((v) => `<button type="button" aria-pressed="${(document.documentElement.dataset.motion || "on") === v}" data-motion-set="${v}">${v === "on" ? "On" : "Off"}</button>`).join("")}</div></section>
   <section><h2>Data health</h2><p>Loaded ${esc(new Date(S.fetched_at).toLocaleString())}. ${LOCAL
     ? `While the terminal is running it refreshes on weekdays at ${(S.refresh_at || []).join(", ")} New York time, just after the main releases land, and catches up on any time it missed while the computer was asleep or the terminal was closed.`
     : `This hosted copy is rebuilt by GitHub on weekdays at ${(S.refresh_at || []).join(", ")} New York time, just after the main releases land. A scheduled task also starts the morning rebuild on time, since GitHub can start its own runs hours late. To pull new data now, open <a href="${REBUILD}" target="_blank" rel="noopener">Rebuild now</a> and choose Run workflow (signed in to GitHub as the repo owner). It takes about two minutes.`} An open page checks back every few minutes and redraws when new data arrives.</p>
@@ -498,6 +543,9 @@ function render() {
   if (view === "board" && arg) market = arg;
   const views = { board, movers, snapshot, indicators: () => indicators(arg), rates, calendar, method };
   app.innerHTML = (views[view] || board)();
+  app.classList.toggle("an", animate && motionOn());  // grow-in once per new data or new period, then still
+  animate = false;
+  tip.hidden = true;
   // An open row lives inside a table that may scroll sideways: hold it to the visible width.
   app.querySelectorAll(".detail__in").forEach((d) => { d.style.maxWidth = d.closest(".scroll").clientWidth - 48 + "px"; });
   const byId = Object.fromEntries(catalog().map((c) => [c.id, c]));
@@ -510,6 +558,7 @@ function render() {
   });
   if (render.view && render.view !== view && !arg) window.scrollTo(0, 0);  // a new tab opens at its top
   render.view = view;
+  if (view === "movers" && arg === "sector") app.querySelector(".movers__sectors .is-open")?.scrollIntoView({ block: "center" });
   if (view === "indicators" && arg) document.getElementById("row-" + arg)?.scrollIntoView({ block: "center" });
   if (view === "board" && arg && render.last !== location.hash) document.getElementById("ledger")?.scrollIntoView({ block: "nearest" });
   render.last = location.hash;
@@ -541,7 +590,7 @@ async function load(force, quiet) {
       S = body;
       updated.textContent = `Refreshed ${when(S.fetched_at)}.` + (S.next_refresh ? ` Next${LOCAL ? "" : " due"} ${when(S.next_refresh)}` : "");
       if (!LOCAL) updated.insertAdjacentHTML("beforeend", ` <a href="${REBUILD}" target="_blank" rel="noopener">Rebuild now</a>`);  // the hosted page can't fetch FRED itself; the repo owner starts a rebuild on GitHub
-      if (changed) render();
+      if (changed) { animate = true; render(); }
     } else if (!S) fail(body);
     else if (!quiet) { S.stale_reason = body.message; render(); }
   } catch (e) {
@@ -566,7 +615,12 @@ app.addEventListener("click", (e) => {
   else if (d.remove) setPrefs(() => { prefs.ids = prefs.ids.filter((id) => id !== d.remove); });
   else if ("reset" in d) setPrefs(() => { prefs = freshPrefs(); });
   else if ("seen" in d) { store.set("seen", fingerprint()); render(); }
-  else if (d.movers) { moverPeriod = d.movers; store.set("movers", moverPeriod); render(); }
+  else if (d.movers) { moverPeriod = d.movers; store.set("movers", moverPeriod); animate = true; render(); }
+  else if ("sectorRow" in d) { openSector = openSector === d.sectorRow ? null : d.sectorRow; render(); }
+  else if ("sectorOpen" in d && S.movers) {  // from the Board's month of sector moves to that sector's stocks over the month
+    openSector = d.sectorOpen; moverPeriod = "month"; store.set("movers", moverPeriod); animate = true; location.hash = "movers/sector";
+  }
+  else if (d.motionSet) { document.documentElement.dataset.motion = d.motionSet; store.set("motion", d.motionSet); render(); }
 });
 app.addEventListener("change", (e) => {
   if (e.target.id === "add" && e.target.value) setPrefs(() => { prefs.ids.push(e.target.value); });

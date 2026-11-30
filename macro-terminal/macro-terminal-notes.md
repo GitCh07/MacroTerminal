@@ -42,6 +42,11 @@
 - Contribution = a stock's weight at the start × its return. They add up to the index's move, and the panel shows the sum next to the index as a check.
 - Members from Wikipedia's S&P 500 list, weighted by market value from Yahoo; prices from Yahoo. GitHub's servers make these requests; run locally, it reads them from the hosted page, so my computer sends none.
 
+### Interacting
+- Hover (or tab to) any bar for a tooltip: sector moves show the gap to the S&P, the sector's macro read and its biggest movers.
+- Click a sector bar → its stocks on the Movers tab. Click a market in the bias replay → what drives it on the Board.
+- Bars grow in once when new data lands, then stay still. Animations switch under Method.
+
 ### Snapshot
 - The key charts side by side: jobs, unemployment, inflation, 10-year yield, curve slope, credit spreads, recession odds, GDP.
 - Toggles for 1, 5, 10 years or max, and recession shading on or off. Hover any chart for the exact value.

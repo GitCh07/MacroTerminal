@@ -588,6 +588,23 @@ def read_movers(movers, reads):
     return movers
 
 
+def read_sectors(sec, reads, movers=None):
+    """The sector funds' month beside each sector's macro read, and the members that drove that sector over the
+    movers' month, for the Board's sector chart. Describes; feeds no score."""
+    if not sec:
+        return sec
+    month = next((p for p in (movers or {}).get("periods", []) if p["key"] == "month"), None)
+    inside = {s["sector"]: s for s in month["sectors"]} if month else {}
+    for row in sec["sectors"]:
+        name = sector_name(row["label"])
+        r = reads.get(name)
+        way = lean(r["score"]) if r else 0
+        row.update(sector=name, read=dict(score=r["score"], bias=r["bias"]) if r else None,
+                   fit=None if not way or not row["ret"] else (row["ret"] > 0) == (way > 0),
+                   drivers=inside.get(name, {}).get("drivers", []))
+    return sec
+
+
 def headline_picks(movers):
     """The symbols whose headlines are worth fetching: the biggest contributors each way over the day and the week."""
     picks = []
@@ -783,13 +800,14 @@ def build_snapshot(raw, today):
         if views:
             extras.append(dict(id=cid, label=label, freq="m" if cid in MONTHLY_CHARTS else "d", sources=sources, views=views))
 
+    reads = sector_reads(factors)
     movers = None
     if raw.get("movers"):
         try:
             got = raw["movers"]
             movers = json.loads(json.dumps(got["built"])) if "built" in got else stock_movers(got, raw.get("sp500"))
             if movers:
-                movers = read_movers(movers, sector_reads(factors))
+                movers = read_movers(movers, reads)
         except Exception as e:  # prices from outside FRED: a bad file costs this panel, never the board
             errors.setdefault("movers", "The stock prices could not be read: %s" % (str(e) or type(e).__name__))
 
@@ -801,8 +819,8 @@ def build_snapshot(raw, today):
         fetched_at=datetime.now().astimezone().isoformat(timespec="seconds"), fetched_ts=time.time(),
         today=today.isoformat(), factors=factors, groups=groups, markets=markets, regime=regime,
         recession=recession, rates=rates, calendar=calendar, gdpnow=latest("GDPNOW"), errors=errors,
-        extras=extras, midterm=midterm, fed=raw.get("fed", []), sector_reads=list(sector_reads(factors).values()),
-        sectors=sector_returns(raw["sectors"]) if raw.get("sectors") else None, movers=movers,
+        extras=extras, midterm=midterm, fed=raw.get("fed", []), sector_reads=list(reads.values()),
+        sectors=read_sectors(sector_returns(raw["sectors"]), reads, movers) if raw.get("sectors") else None, movers=movers,
         recessions=recession_ranges(*series["USREC"]) if "USREC" in series else [],
         method=dict(threshold=THRESHOLD, windows=WINDOWS, stale_days=STALE_DAYS))
 

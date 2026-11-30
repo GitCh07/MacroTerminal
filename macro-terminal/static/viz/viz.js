@@ -114,7 +114,7 @@ async function bias(el) {
   const word = (s) => (d.thresholds.find(([t]) => s >= t) || [null, "very bearish"])[1];
   el.innerHTML = `<section class="v-section" aria-labelledby="v-bias-h">
     <div class="v-head"><h2 id="v-bias-h">Why the bias moved</h2><p class="v-tag">${TAG}</p></div>
-    <p class="v-muted">Each bar is a market's score split into what each group added. The tick is the total, from −1 to +1, the same number the board shows.</p>
+    <p class="v-muted">Each bar is a market's score split into what each group added. The tick is the total, from −1 to +1, the same number the board shows. Hover a market for its parts; click it to open what drives it on the Board.</p>
     <div class="v-controls"><div data-player></div></div>
     <div class="v-chart" data-bars></div>
     <p class="v-legend">${parts.map((p) => `<span><i class="v-key" style="--key:${p.color}"></i>${p.label}</span>`).join("")}<span><i class="v-key v-key--tick"></i>total score</span></p>
@@ -129,6 +129,8 @@ async function bias(el) {
     label: "Factor contributions to each market's bias score", rows, parts, domain: [-1, 1],
     frames: d.frames.map((f) => d.markets.map((m) => d.groups.map((g) => f.contrib[m.id][g.id] ?? null))),
     totals: d.frames.map((f) => d.markets.map((m) => f.scores[m.id])),
+    // A market picked here opens on the Board, at what is driving it today.
+    onPick: parent !== window ? (ri) => parent.postMessage({ mtviz: "market", id: d.markets[ri].id }, location.origin) : null,
   });
   const heat = heatmap(q("[data-heat]"), {
     label: "Bias score by market and month", rows, cols: labels, rowH: 22,
