@@ -3,7 +3,7 @@
  * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · contrast: pass · v2.0.0 */
 /* Hallmark · dismissed 41 · the panels sit on the graphite ground and inherit the pale body ink, checked on the rendered board */
 /* Hallmark · answered F25 · every table pins its first column under 60rem, so the row's name stays in view while the figures scroll */
-/* Hallmark · answered F4 · a pressed toggle takes the soft amber tint as its selected state; Refresh stays the only filled action on a screen */
+/* Hallmark · answered F4 · a pressed toggle takes the soft amber tint as its selected state; no filled action: the data refreshes itself on schedule */
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V3 · weakest: V, the first build in this log so nothing to differ from; kept one ledger as the object instead of a wall of stat cards */
 @import url("./tokens.css");
 @import url("./base.css");

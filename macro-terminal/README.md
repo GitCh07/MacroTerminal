@@ -22,7 +22,7 @@ and everything else works.
 
 It refreshes itself while running: weekdays at 8:37 AM, 10:07 AM and 5:07 PM New York time, just after the
 main releases land, and on start-up or wake if it missed one. An open page checks back every five minutes and
-when you return to the tab. The Refresh button pulls everything now. Data is kept in `cache.json`.
+when you return to the tab. Data is kept in `cache.json`.
 
 ## What moved the S&P 500
 
@@ -59,8 +59,8 @@ or the tab is hidden. An open replay reloads itself when the terminal takes in n
 "Historical replay · not a forecast."
 
 The frames are written to `static/viz/data/*.json` by `viz_frames.py`: by the hosted build right after the
-snapshot, and locally in the background after Refresh, so Refresh is no slower. Run locally, press Refresh once
-to build them. The replay page lives in `static/viz/` with its own styles and code, loaded in a frame;
+snapshot, and locally in the background after each refresh, so a refresh is no slower. Run locally, they are built
+after the first scheduled refresh. The replay page lives in `static/viz/` with its own styles and code, loaded in a frame;
 `static/viz/components.js` takes frames plus axis settings and can be reused elsewhere.
 
 To remove the replays: delete `viz_frames.py`, `test_viz_frames.py` and `static/viz/`, then the lines marked

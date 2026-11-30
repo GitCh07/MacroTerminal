@@ -2,7 +2,6 @@
 // Macro Terminal front end. Every figure comes from /api/snapshot; nothing is calculated here except layout.
 
 const app = document.getElementById("app");
-const refreshBtn = document.getElementById("refresh");
 const updated = document.getElementById("updated");
 const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname);
 const REBUILD = "https://github.com/GitCh07/MacroTerminal/actions/workflows/pages.yml";  // Run workflow there; it takes about two minutes
@@ -192,7 +191,7 @@ function notices() {
 
 function midterm() {
   const m = S.midterm, intro = `<h2>The year after a midterm</h2>`;
-  if (!m) return `<section>${intro}<p class="notice">${esc(S.errors.sp500 || "S&P 500 history did not load. Press Refresh to try again.")}</p></section>`;
+  if (!m) return `<section>${intro}<p class="notice">${esc(S.errors.sp500 || "S&P 500 history did not load. It tries again at the next scheduled refresh.")}</p></section>`;
   const s = m.stats, cur = m.current;
   const stats = [
     [`${s.positive} of ${s.n}`, "Windows that ended higher", "S&P 500, 12 months from election day, price only"],
@@ -245,7 +244,7 @@ const moverList = (rows) => `<ol class="movers__list">${rows.map((r) => `<li>${q
 
 function movers() {
   const M = S.movers, head = `<h1>What moved the S&amp;P 500</h1>`;
-  if (!M) return `${notices()}<section class="state">${head}<p class="notice">${esc(S.errors.movers || "The S&P 500 stock prices did not load. Press Refresh to try again.")}</p></section>`;
+  if (!M) return `${notices()}<section class="state">${head}<p class="notice">${esc(S.errors.movers || "The S&P 500 stock prices did not load. It tries again at the next scheduled refresh.")}</p></section>`;
   const p = M.periods.find((x) => x.key === moverPeriod) || M.periods[0];
   const span = p.key === "day" ? (M.live ? `so far on ${day(p.end)}, while the market is open` : `the close on ${day(p.end)} against ${day(p.start)}`) : `closes from ${day(p.start)} to ${day(p.end)}`;
   const top = p.adders.reduce((a, r) => a + r.contrib, 0), spx = S.markets.find((m) => m.id === "spx"), f = p.fit;
@@ -307,7 +306,7 @@ function leanings() {
     <div class="panels lean">
       <div class="lean__side"><ul class="rows">${rows}</ul>
         <p class="card__note muted">The first three lines are averages across past cycles from the Merrill Lynch Investment Clock, which calls this phase ${esc(r.clock)}. The clock places a phase by growth against trend and this terminal by momentum, so the match is approximate, and cycles can skip a phase or run backwards. It describes history and is not a recommendation.</p></div>
-      <div class="lean__side"><h3>Sector moves, last month</h3>${S.sectors ? sectorBars(S.sectors) : `<p class="notice">${esc(S.errors.sectors || "Sector prices did not load. Press Refresh to try again.")}</p>`}</div>
+      <div class="lean__side"><h3>Sector moves, last month</h3>${S.sectors ? sectorBars(S.sectors) : `<p class="notice">${esc(S.errors.sectors || "Sector prices did not load. It tries again at the next scheduled refresh.")}</p>`}</div>
     </div></section>`;
 }
 
@@ -405,7 +404,7 @@ function indicators(open) {
 
 function rates() {
   const R = S.rates;
-  if (!R.curve) return `${notices()}<section class="state"><h1>Rates</h1><p>The Treasury yields did not load. Press Refresh to try again.</p></section>`;
+  if (!R.curve) return `${notices()}<section class="state"><h1>Rates</h1><p>The Treasury yields did not load. It tries again at the next scheduled refresh.</p></section>`;
   const change = (r, v) => v == null ? "n/a" : r.kind === "rate" ? signed(v * 100, 0) + " bp" : signed(v, 1);
   const rows = R.board.map((r) => `<tr><th scope="row">${esc(r.label)}</th><td class="num">${num(r.value, r.kind === "rate" ? 2 : 1)}${r.kind === "rate" ? "%" : ""}</td><td class="num">${change(r, r.month)}</td><td class="num">${change(r, r.year)}</td><td>${day(r.date)}</td></tr>`).join("");
   const key = (cls, label) => `<li><svg viewBox="0 0 20 4" aria-hidden="true"><path class="line ${cls}" d="M0 2H20"/></svg>${label}</li>`;
@@ -426,7 +425,7 @@ function rates() {
     <tbody>${rows}</tbody></table></div></section>
   <section><h2>From the Fed</h2><p>The latest policy releases and speeches, from the Federal Reserve's own feeds.</p>
     ${fed ? `<ul class="feed">${fed}</ul>`
-      : `<p class="notice">${esc(S.errors.fed ? "The Fed feeds did not load: " + S.errors.fed : "The Fed feeds returned nothing. Press Refresh to try again.")}</p>`}</section>`;
+      : `<p class="notice">${esc(S.errors.fed ? "The Fed feeds did not load: " + S.errors.fed : "The Fed feeds returned nothing. It tries again at the next scheduled refresh.")}</p>`}</section>`;
 }
 
 function calendar() {
@@ -434,7 +433,7 @@ function calendar() {
     <th scope="row">${esc(c.release)}${c.date === S.today ? ' <span class="chip">today</span>' : ""}</th><td>${c.indicators.map(esc).join(", ")}</td></tr>`).join("");
   return `${notices()}<section><h1>Release calendar</h1><p>Scheduled releases for the scored indicators over the next 45 days, from FRED's release calendar.</p></section>
   <section>${rows ? `<div class="scroll"><table><thead><tr><th class="num">Date</th><th>Release</th><th>Moves these indicators</th></tr></thead><tbody>${rows}</tbody></table></div>`
-    : `<p class="notice">FRED returned no scheduled dates for these releases. Agencies publish schedules in batches, so press Refresh another day.</p>`}</section>`;
+    : `<p class="notice">FRED returned no scheduled dates for these releases. Agencies publish schedules in batches, so check back another day.</p>`}</section>`;
 }
 
 function method() {
@@ -484,8 +483,8 @@ function method() {
     <p>It reads macro data only: no valuations, positioning, earnings or price trend. Strong jobs data is scored as good for stocks, which fails when the Fed is tightening into strength. The regime map and the recession checks are published models with well-known misses. The 12-month recession chance applies the New York Fed's published coefficients to the last month of the 10-year minus 3-month spread, so it can sit slightly off the Fed's own monthly figure. Use it to frame a view, then test that view elsewhere.</p>
   </section>
   <section><h2>Data health</h2><p>Loaded ${esc(new Date(S.fetched_at).toLocaleString())}. ${LOCAL
-    ? `While the terminal is running it refreshes on weekdays at ${(S.refresh_at || []).join(", ")} New York time, just after the main releases land, and catches up on any time it missed while the computer was asleep or the terminal was closed. Refresh pulls everything now.`
-    : `This hosted copy is rebuilt by GitHub on weekdays at ${(S.refresh_at || []).join(", ")} New York time, just after the main releases land. A scheduled task also starts the morning rebuild on time, since GitHub can start its own runs hours late. Refresh loads the latest copy; to pull new data now, open <a href="${REBUILD}" target="_blank" rel="noopener">Rebuild now</a> and choose Run workflow (signed in to GitHub as the repo owner). It takes about two minutes.`} An open page checks back every few minutes and redraws when new data arrives.</p>
+    ? `While the terminal is running it refreshes on weekdays at ${(S.refresh_at || []).join(", ")} New York time, just after the main releases land, and catches up on any time it missed while the computer was asleep or the terminal was closed.`
+    : `This hosted copy is rebuilt by GitHub on weekdays at ${(S.refresh_at || []).join(", ")} New York time, just after the main releases land. A scheduled task also starts the morning rebuild on time, since GitHub can start its own runs hours late. To pull new data now, open <a href="${REBUILD}" target="_blank" rel="noopener">Rebuild now</a> and choose Run workflow (signed in to GitHub as the repo owner). It takes about two minutes.`} An open page checks back every few minutes and redraws when new data arrives.</p>
     <div class="scroll"><table><thead><tr><th>Indicator</th><th>FRED series</th><th>Group</th><th>Latest period</th><th>Status</th></tr></thead><tbody>${health}</tbody></table></div>
     ${other ? `<p>Also failed on this load:</p><ul class="steps">${other}</ul>` : ""}</section>`;
 }
@@ -520,8 +519,8 @@ function fail(body) {
   const setup = body.error === "setup";
   app.innerHTML = `<section class="state" role="alert"><h1>${setup ? "Add your FRED key" : "FRED did not answer"}</h1><p>${esc(body.message)}</p>
     ${setup ? `<ol class="steps"><li>Get a free key at <a href="https://fredaccount.stlouisfed.org/apikeys" target="_blank" rel="noopener">fredaccount.stlouisfed.org/apikeys</a>, or reuse the one from your macro dashboard.</li>
-      <li>In the folder that holds <code>macro_terminal.py</code>, create a file named <code>.env</code> with one line: <code>FRED_API_KEY=yourkey</code></li><li>Press Refresh.</li></ol>`
-    : `<p class="muted">Check your connection, then press Refresh.</p>`}</section>`;
+      <li>In the folder that holds <code>macro_terminal.py</code>, create a file named <code>.env</code> with one line: <code>FRED_API_KEY=yourkey</code></li><li>Reload this page.</li></ol>`
+    : `<p class="muted">Check your connection, then reload this page.</p>`}</section>`;
 }
 
 // "8:35 AM" today, "Mon 8:35 AM" on another day.
@@ -532,7 +531,6 @@ function when(iso) {
 
 // quiet: a background check, which leaves the button alone and redraws only when the data changed.
 async function load(force, quiet) {
-  if (!quiet) { refreshBtn.disabled = true; refreshBtn.textContent = "Refreshing"; }
   try {
     // Run locally, the Python server answers /api/snapshot. Hosted (GitHub Pages), a scheduled job writes snapshot.json,
     // and "no-cache" asks the host whether the file changed, so a check costs little when it has not.
@@ -549,7 +547,6 @@ async function load(force, quiet) {
   } catch (e) {
     if (!S) fail({ error: "fetch", message: LOCAL ? "The local server is not responding. Start it again with: python3 macro_terminal.py" : "The data file could not be loaded. Try again in a minute." });
   }
-  if (!quiet) { refreshBtn.disabled = false; refreshBtn.textContent = "Refresh"; }
 }
 
 function setPrefs(change) {
@@ -574,7 +571,6 @@ app.addEventListener("click", (e) => {
 app.addEventListener("change", (e) => {
   if (e.target.id === "add" && e.target.value) setPrefs(() => { prefs.ids.push(e.target.value); });
 });
-refreshBtn.addEventListener("click", () => load(true));
 window.addEventListener("hashchange", render);
 // Check back while the page is open, when the tab comes back into view, and when the browser restores it from memory.
 setInterval(() => { if (!document.hidden) load(false, true); }, 5 * 60 * 1000);

@@ -834,14 +834,14 @@ def sp500_history():
     """S&P 500 closes since 1950. FRED is licensed to carry only ten years of the index."""
     rows = yahoo_closes("^GSPC", start="1949-12-01")
     if len(rows) < 1000:
-        raise RuntimeError("Yahoo returned too little S&P 500 history. Press Refresh to try again.")
+        raise RuntimeError("Yahoo returned too little S&P 500 history. It tries again at the next scheduled refresh.")
     return rows
 
 
 def sector_history():
     closes = {symbol: yahoo_closes(symbol, period="3mo") for symbol in SECTORS}
     if not any(closes.values()):
-        raise RuntimeError("Yahoo returned no sector prices. Press Refresh to try again.")
+        raise RuntimeError("Yahoo returned no sector prices. It tries again at the next scheduled refresh.")
     return closes
 
 
@@ -862,7 +862,7 @@ def movers_history():
         if symbol in frame:
             closes[symbol] = [[ts.date().isoformat(), float(v)] for ts, v in frame[symbol].dropna().items()]
     if sum(len(rows) > 1 for rows in closes.values()) < 400:
-        raise RuntimeError("Yahoo returned prices for too few S&P 500 stocks. Press Refresh to try again.")
+        raise RuntimeError("Yahoo returned prices for too few S&P 500 stocks. It tries again at the next scheduled refresh.")
     now, last = ny_now(), max(rows[-1][0] for rows in closes.values() if rows)
     data = dict(holdings=holdings, holdings_date=asof, closes=closes,
                 live=last == now.date().isoformat() and (now.hour, now.minute) < (16, 0))  # built while the market is open

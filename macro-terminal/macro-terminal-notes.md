@@ -15,7 +15,7 @@
 - **Yahoo Finance:** S&P 500 history back to 1950, the sector funds, and the S&P 500 members' prices and headlines. FRED only holds 10 years of the S&P under its licence.
 - **iShares:** the S&P 500 members and their weights, from the daily holdings file of its S&P 500 fund (IVV).
 - **Federal Reserve website:** the latest policy statements and speeches.
-- Two ways to run it: a hosted page that GitHub rebuilds on its own servers, or locally on my laptop. Both refresh on weekdays just after the big releases land (8:37 AM, 10:07 AM, 5:07 PM New York time). Refresh pulls on demand.
+- Two ways to run it: a hosted page that GitHub rebuilds on its own servers, or locally on my laptop. Both refresh on weekdays just after the big releases land (8:37 AM, 10:07 AM, 5:07 PM New York time). No button to press: the page picks up new data on its own.
 
 ## What's on screen
 

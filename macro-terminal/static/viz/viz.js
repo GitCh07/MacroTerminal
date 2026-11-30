@@ -19,7 +19,7 @@ async function data(name) {
 }
 
 function missing(el, what) {
-  el.innerHTML = `<section class="v-section"><h2>${what}</h2><p class="v-muted">The replay data has not been built yet. Run locally, press Refresh in the terminal once; the hosted copy writes it on its next scheduled rebuild.</p></section>`;
+  el.innerHTML = `<section class="v-section"><h2>${what}</h2><p class="v-muted">The replay data has not been built yet. The terminal writes it after its next scheduled refresh.</p></section>`;
 }
 
 const cats = () => [1, 2, 3, 4, 5].map((n) => token("v-cat-" + n));
