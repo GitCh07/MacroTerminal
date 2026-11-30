@@ -246,7 +246,9 @@ const leanWord = (fit) => fit == null ? "" : fit ? ", and it moved with it" : ",
 
 function sectorBars(sec) {
   const pos = scaleOf(sec.sectors.map((r) => r.ret).concat(sec.market == null ? [] : [sec.market]));
-  const mark = sec.market == null ? "" : `<i class="hbar__ref" style="left:${pos(sec.market)}%"></i>`;
+  // Each line is named at its top, the text running away from the other line so the two labels never overlap.
+  const away = sec.market != null && sec.market < 0;
+  const mark = sec.market == null ? "" : `<i class="hbar__ref" style="left:${pos(sec.market)}%"></i><small class="hbar__label hbar__label--${away ? "left" : "right"}" style="left:${pos(sec.market)}%">S&amp;P 500 ${signed(sec.market, 1)}%</small>`;
   const rows = sec.sectors.map((r, i) => {
     const tipData = { value: `${signed(r.ret, 1)}%`, label: `${r.label}, over the month`, lines: [
       sec.market == null ? "" : `${signed(r.ret - sec.market, 1)} points against the S&P 500 fund (${signed(sec.market, 1)}%)`,
@@ -257,9 +259,9 @@ function sectorBars(sec) {
     ${hbar(r.ret, pos, i, "", false)}<span class="measured">${signed(r.ret, 1)}%</span></button></li>`;
   }).join("");
   // The zero line and the S&P 500 line run unbroken down the whole list, over the same columns as the rows.
-  const axis = `<li class="bars__axis" aria-hidden="true"><span></span><div class="hbar"><i class="hbar__zero" style="left:${pos(0)}%"></i>${mark}</div><span></span></li>`;
+  const axis = `<li class="bars__axis" aria-hidden="true"><span></span><div class="hbar"><i class="hbar__zero" style="left:${pos(0)}%"></i><small class="hbar__label hbar__label--${away ? "right" : "left"}" style="left:${pos(0)}%">0%</small>${mark}</div><span></span></li>`;
   return `<ul class="bars bars--click bars--axis">${rows}${axis}</ul>
-    <p class="card__note muted">SPDR sector funds, price return over the month to ${day(sec.date)}.${sec.market == null ? "" : ` The dashed line is the S&amp;P 500 fund at ${signed(sec.market, 1)}%.`} The dot is the sector's macro read; select a sector for what drove it.</p>`;
+    <p class="card__note muted">SPDR sector funds, price return over the month to ${day(sec.date)}.${sec.market == null ? "" : ` Bars start at 0%; a bar ending right of the dashed S&amp;P 500 line beat the index.`} The dot is the sector's macro read; select a sector for what drove it.</p>`;
 }
 
 // ---------- the S&P 500's movers: stock prices beside the macro read, never part of its scores ----------

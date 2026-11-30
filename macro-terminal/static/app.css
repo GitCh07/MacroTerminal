@@ -202,7 +202,11 @@ td.wrap { min-width: 28ch; max-width: 70ch; }
 .bars--axis { position: relative; }
 .bars--axis .bars__axis { position: absolute; inset: 0; display: grid; grid-template-columns: 11rem minmax(0, 1fr) 7ch; align-items: stretch; gap: var(--space-sm); padding: 0 var(--space-2xs); pointer-events: none; }
 .bars__axis .hbar { height: auto; }
-.bars__axis .hbar i { top: 0; bottom: 0; }
+.bars--axis { padding-top: 24px; }  /* room for the line labels */
+.bars__axis .hbar i { top: 22px; bottom: 0; }
+.hbar__label { position: absolute; top: 0; color: var(--color-ink-2); font-size: var(--text-xs); line-height: 16px; white-space: nowrap; }
+.hbar__label--left { transform: translateX(calc(-100% - 4px)); }
+.hbar__label--right { transform: translateX(4px); }
 .bar-row:hover, .bars--movers li:hover, .movers__list li:hover, .bars--movers li:focus-visible, .movers__list li:focus-visible { background: color-mix(in oklab, var(--color-paper-2), var(--color-ink) 6%); }
 .bars--movers li, .movers__list li { border-radius: 4px; cursor: default; }
 .bars--movers li:focus-visible, .movers__list li:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
