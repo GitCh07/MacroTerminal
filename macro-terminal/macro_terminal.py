@@ -174,6 +174,45 @@ SECTORS = {"XLK": "Technology", "XLC": "Communication Services", "XLY": "Consume
            "XLI": "Industrials", "XLB": "Materials", "XLE": "Energy", "XLV": "Health Care", "XLP": "Consumer Staples",
            "XLU": "Utilities", "XLRE": "Real Estate", "SPY": "S&P 500"}
 
+# How each S&P 500 sector reads the four groups, scored exactly like MARKETS. Judgement, kept in one place to argue with.
+# Cyclicals lean on growth and jobs, long-duration and rate-sensitive sectors on liquidity, energy and materials on inflation;
+# the defensives (staples, utilities, health care) hold up better when growth softens. The movers panel sets each sector's
+# move against this read.
+SECTOR_MACRO = [
+    ("Information Technology", dict(growth=1, labor=1, inflation=-1, liquidity=2),
+     "Long-duration earnings, like the Nasdaq: liquidity and real yields carry double weight."),
+    ("Communication Services", dict(growth=1, labor=1, inflation=-1, liquidity=2),
+     "Mostly the big platforms and media: ad spending follows growth, and their valuations follow real yields."),
+    ("Consumer Discretionary", dict(growth=2, labor=1, inflation=-1, liquidity=1),
+     "Optional spending: rides growth and jobs, and suffers when inflation squeezes real incomes."),
+    ("Financials", dict(growth=1, labor=1, inflation=0, liquidity=1),
+     "Loan demand and credit quality follow the cycle; looser credit conditions help."),
+    ("Industrials", dict(growth=2, labor=1, inflation=0, liquidity=1),
+     "Capital spending and freight: among the most cyclical sectors."),
+    ("Materials", dict(growth=1, labor=0, inflation=1, liquidity=1),
+     "Commodity producers: gain from demand and from rising prices, and from a weaker dollar."),
+    ("Energy", dict(growth=1, labor=0, inflation=2, liquidity=0),
+     "Earnings move with oil and gas prices, so hotter inflation carries double weight."),
+    ("Health Care", dict(growth=-1, labor=0, inflation=-1, liquidity=1),
+     "Defensive: demand barely moves with the cycle, so it tends to hold up when growth softens."),
+    ("Consumer Staples", dict(growth=-1, labor=0, inflation=-1, liquidity=0),
+     "Defensive: steady demand, but input-cost inflation squeezes margins."),
+    ("Utilities", dict(growth=-1, labor=0, inflation=-1, liquidity=2),
+     "A bond stand-in: falling yields and looser money help most, and it holds up in slowdowns."),
+    ("Real Estate", dict(growth=1, labor=0, inflation=-1, liquidity=2),
+     "Financed with debt and valued like bonds: rates matter most, then the economy."),
+]
+SECTOR_ALIASES = {"communication": "Communication Services", "telecommunication services": "Communication Services",
+                  "information technology": "Information Technology", "technology": "Information Technology"}
+
+
+def sector_name(name):
+    """A holdings file's sector label -> the name used in SECTOR_MACRO, or None."""
+    key = " ".join((name or "").lower().split())
+    known = {s.lower(): s for s, _, _ in SECTOR_MACRO}
+    return known.get(key) or SECTOR_ALIASES.get(key)
+
+
 # S&P 500 members and their index weights, from the daily holdings file of iShares' S&P 500 fund (IVV), which holds
 # every member at its index weight. Prices for the movers come from Yahoo, like the sector funds.
 SP500_HOLDINGS = ("https://www.ishares.com/us/products/239726/ishares-core-sp-500-etf/1467271812596.ajax"
@@ -450,9 +489,15 @@ def stock_movers(data, index_rows=None):
         if not rows:
             continue
         base = sum(r["start_weight"] for r in rows)
+        groups = {}
         for r in rows:
-            r["contrib"] = r.pop("start_weight") / base * r["ret"] * 100
+            share = r.pop("start_weight") / base
+            r["contrib"] = share * r["ret"] * 100
+            g = groups.setdefault(sector_name(r["sector"]) or r["sector"] or "Other", [0.0, 0.0, 0])
+            g[0], g[1], g[2] = g[0] + r["contrib"], g[1] + share, g[2] + 1
         total = sum(r["contrib"] for r in rows)
+        sectors = sorted((dict(sector=s, points=round(pts, 3), ret=round(pts / share, 2) if share else None, stocks=n)
+                          for s, (pts, share, n) in groups.items()), key=lambda s: -s["points"])
         out = [dict(r, ret=round(r["ret"] * 100, 2), contrib=round(r["contrib"], 3)) for r in rows]
         by_ret, by_contrib = sorted(out, key=lambda r: -r["ret"]), sorted(out, key=lambda r: -r["contrib"])
         moved = index.get(start) and index.get(end)
@@ -462,10 +507,49 @@ def stock_movers(data, index_rows=None):
                             weight=round(sum(holdings[r["symbol"]]["weight"] for r in out) / sum(h["weight"] for h in holdings.values()) * 100, 1),
                             gainers=by_ret[:MOVERS_SHOWN], losers=by_ret[::-1][:MOVERS_SHOWN],
                             adders=[r for r in by_contrib[:MOVERS_ADDERS] if r["contrib"] > 0],
-                            takers=[r for r in by_contrib[::-1][:MOVERS_ADDERS] if r["contrib"] < 0]))
+                            takers=[r for r in by_contrib[::-1][:MOVERS_ADDERS] if r["contrib"] < 0], sectors=sectors))
     if not periods:
         return None
     return dict(periods=periods, holdings_date=data.get("holdings_date"), live=bool(data.get("live")), news=data.get("news") or {})
+
+
+def sector_reads(factors):
+    """Each sector's macro score from today's indicator votes, built exactly like a market's on the Board."""
+    out = {}
+    for name, weights, note in SECTOR_MACRO:
+        s, by_group = market_score(dict(weights=weights, skip=[]), factors)
+        out[name] = dict(sector=name, score=round(s, 3), bias=bias(s), groups=by_group, weights=weights, note=note)
+    return out
+
+
+def lean(score):
+    """+1 or -1 once a score reads bullish or bearish (the Board's 0.2 line), else 0."""
+    return 1 if score >= 0.2 else -1 if score <= -0.2 else 0
+
+
+def read_movers(movers, reads):
+    """Sets each sector's move against its macro read. A sector the read leans on moved with it when its points
+    went the same way. Sums how many sectors, and how many index points, went each way. Describes, never tests."""
+    for p in movers["periods"]:
+        tally = dict(with_read=0, against=0, points_with=0.0, points_against=0.0, points_neutral=0.0)
+        for s in p["sectors"]:
+            r = reads.get(s["sector"])
+            s["read"] = dict(score=r["score"], bias=r["bias"]) if r else None
+            way = lean(r["score"]) if r else 0
+            s["fit"] = None if not way or not s["points"] else (s["points"] > 0) == (way > 0)
+            if s["fit"] is None:
+                tally["points_neutral"] += s["points"]
+            elif s["fit"]:
+                tally["with_read"] += 1
+                tally["points_with"] += s["points"]
+            else:
+                tally["against"] += 1
+                tally["points_against"] += s["points"]
+        p["fit"] = {k: round(v, 2) if isinstance(v, float) else v for k, v in tally.items()}
+        for row in p["gainers"] + p["losers"] + p["adders"] + p["takers"]:
+            r = reads.get(sector_name(row["sector"]))
+            row["read"] = r["bias"] if r else None
+    return movers
 
 
 def headline_picks(movers):
@@ -667,6 +751,8 @@ def build_snapshot(raw, today):
     if raw.get("movers"):
         try:
             movers = stock_movers(raw["movers"], raw.get("sp500"))
+            if movers:
+                movers = read_movers(movers, sector_reads(factors))
         except Exception as e:  # prices from outside FRED: a bad file costs this panel, never the board
             errors.setdefault("movers", "The stock prices could not be read: %s" % (str(e) or type(e).__name__))
 
@@ -678,7 +764,7 @@ def build_snapshot(raw, today):
         fetched_at=datetime.now().astimezone().isoformat(timespec="seconds"), fetched_ts=time.time(),
         today=today.isoformat(), factors=factors, groups=groups, markets=markets, regime=regime,
         recession=recession, rates=rates, calendar=calendar, gdpnow=latest("GDPNOW"), errors=errors,
-        extras=extras, midterm=midterm, fed=raw.get("fed", []),
+        extras=extras, midterm=midterm, fed=raw.get("fed", []), sector_reads=list(sector_reads(factors).values()),
         sectors=sector_returns(raw["sectors"]) if raw.get("sectors") else None, movers=movers,
         recessions=recession_ranges(*series["USREC"]) if "USREC" in series else [],
         method=dict(threshold=THRESHOLD, windows=WINDOWS, stale_days=STALE_DAYS))

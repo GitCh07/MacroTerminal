@@ -195,8 +195,13 @@ td.wrap { min-width: 28ch; max-width: 70ch; }
 .section__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm) var(--space-lg); }
 .movers { grid-template-columns: minmax(0, 6fr) minmax(0, 4fr) minmax(0, 4fr); }
 .movers > div { display: grid; align-content: start; gap: var(--space-md); }
-.movers__sum, .movers__news { grid-column: 1 / -1; }
-.checks--row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-lg); margin-top: 0; }
+.movers__sum, .movers__news, .movers__sectors { grid-column: 1 / -1; }
+.checks--row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-lg); margin-top: 0; }
+.lean { display: inline-block; flex: none; width: 7px; height: 7px; margin-right: var(--space-xs); border-radius: 50%; vertical-align: 0.05em; }
+.lean--pos { background: var(--color-ok); }
+.lean--neg { background: var(--color-bad); }
+.lean--flat { box-shadow: inset 0 0 0 1.5px var(--color-muted); }
+.movers__sectors td .chip { font-size: var(--text-xs); }
 .up { color: var(--color-ok); }
 .down { color: var(--color-bad); }
 .ticker { font-family: var(--font-outlier); font-size: var(--text-sm); font-weight: 500; text-decoration-color: var(--color-rule-2); }
@@ -232,6 +237,7 @@ code { padding: var(--space-3xs) var(--space-2xs); border-radius: 4px; backgroun
 .skeleton__ledger { height: 320px; }
 
 @media (max-width: 75rem) {
+  .checks--row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .markets { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .groups, .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

@@ -52,7 +52,9 @@
 ### What moved the S&P 500 (on the Board)
 - Day, week or month: the index's move, how many members rose and fell, who added and took away the most points, top 10 gainers and losers.
 - Headlines from Yahoo Finance for the biggest movers, so a move like Nvidia's comes with the story behind it.
-- Prices only. It sits beside the macro read and feeds no score.
+- Tied to the scoring: each sector gets a macro read from the same 21 votes and the same maths as the markets (sector weights are written down under Method). A dot beside each stock shows its sector's read.
+- "Sectors against the macro read": which sectors moved the way the read leans and which went against it, and how many index points each side carried. Uses today's read; describes, doesn't test the model.
+- Prices never feed back into a score.
 - Contribution = a stock's weight at the start × its return. They add up to the index's move, and the panel shows the sum next to the index as a check.
 - Members and weights from iShares' S&P 500 fund (IVV) holdings file; prices from Yahoo.
 

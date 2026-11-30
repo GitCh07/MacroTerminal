@@ -31,7 +31,10 @@ move, how many members rose and fell, the stocks that added or took away the mos
 losers, and recent Yahoo Finance headlines for the biggest movers. Members and their weights come from the daily
 holdings file of iShares' S&P 500 fund (IVV); prices come from Yahoo through yfinance, like the sector panel. A
 stock's contribution is its weight at the start of the period times its return, so the contributions add up to the
-index's move, and the panel shows that sum beside the index's own figure as a check. Optional like the other Yahoo
+index's move, and the panel shows that sum beside the index's own figure as a check. Each sector gets a macro
+read scored exactly like a market on the Board, from the same indicator votes, with weights in `SECTOR_MACRO`; the
+panel shows which sectors moved with that read and which against it, and how many index points each side carried.
+Prices never feed back into a score. Optional like the other Yahoo
 panels: if it fails, the rest of the terminal is unaffected.
 
 ## Replays
@@ -78,6 +81,7 @@ Everything tunable is at the top of `macro_terminal.py`:
 
 - `FACTORS`: the indicators, their FRED series IDs and which way each one counts
 - `MARKETS`: how each market weighs growth, jobs, inflation and liquidity
+- `SECTOR_MACRO`: the same for each S&P 500 sector, for the movers panel
 - `THRESHOLD`, `WINDOWS`: how far a pace has to move before it scores
 - `CHART_EXTRAS`: extra charts on the Snapshot tab, including the toggle views inside the credit and curve cards
 - `LEANINGS`: the one-line notes shown for each regime

@@ -92,6 +92,11 @@ SAMPLE_NAMES = ["NVIDIA CORP", "APPLE INC", "MICROSOFT CORP", "AMAZON COM INC", 
                 "ALPHABET INC CLASS A", "TESLA INC", "BERKSHIRE HATHAWAY INC CLASS B", "JPMORGAN CHASE & CO"]
 
 
+SAMPLE_SECTORS = ["Information Technology", "Information Technology", "Information Technology", "Consumer Discretionary",
+                  "Information Technology", "Communication", "Communication", "Consumer Discretionary", "Financials", "Financials",
+                  "Health Care", "Industrials", "Energy", "Consumer Staples", "Utilities", "Real Estate", "Materials"]
+
+
 def fake_movers(days, rng):
     """Forty made-up S&P 500 members on the given days, the first running well ahead. Shapes only, not real prices."""
     holdings, closes = [], {}
@@ -104,7 +109,7 @@ def fake_movers(days, rng):
             rows.append([d.isoformat(), round(level, 2)])
         closes[symbol] = rows
         holdings.append(dict(symbol=symbol, name=SAMPLE_NAMES[n] if n < 10 else "SAMPLE COMPANY %d" % n,
-                             sector="Information Technology" if n < 5 else "Financials", weight=round(8 / (1 + n * 0.4), 3)))
+                             sector=SAMPLE_SECTORS[n % len(SAMPLE_SECTORS)], weight=round(8 / (1 + n * 0.4), 3)))
     news = {"NVDA": [dict(title="A sample headline for the offline page", link="https://example.com/sample",
                           publisher="Sample Wire", date=days[-1].isoformat())]}
     return dict(holdings=holdings, holdings_date=days[-2].isoformat(), closes=closes, news=news, live=False)
@@ -296,6 +301,37 @@ class Movers(unittest.TestCase):
         self.assertEqual({r["symbol"] for r in day["gainers"]}, {"AAA", "BBB"})
         self.assertLess(day["weight"], 100)
         self.assertNotIn("DDD", [r["symbol"] for r in month["gainers"]])
+
+    def test_sector_points_add_up_and_meet_the_macro_read(self):
+        data, index = self.market()
+        data["holdings"][1]["sector"] = "Utilities"
+        got = mt.stock_movers(data, index)
+        for p in got["periods"]:
+            self.assertAlmostEqual(sum(s["points"] for s in p["sectors"]), p["total"], places=2)
+        day = got["periods"][0]
+        self.assertEqual([s["sector"] for s in day["sectors"]], ["Tech", "Utilities"])  # an unknown label keeps its name
+        tech_ret = next(s for s in day["sectors"] if s["sector"] == "Tech")["ret"]
+        self.assertTrue(0.1 < tech_ret < 0.4)  # AAA and CCC together, weighted
+        reads = {"Utilities": dict(score=0.5, bias="Very bullish"), "Tech": dict(score=0.1, bias="Neutral")}
+        mt.read_movers(got, reads)
+        utilities = next(s for s in day["sectors"] if s["sector"] == "Utilities")
+        self.assertFalse(utilities["fit"])  # the read leaned bullish and it fell
+        self.assertIsNone(next(s for s in day["sectors"] if s["sector"] == "Tech")["fit"])  # neutral: no lean to meet
+        self.assertEqual((day["fit"]["with_read"], day["fit"]["against"]), (0, 1))
+        self.assertAlmostEqual(day["fit"]["points_against"], utilities["points"], places=2)
+
+    def test_sector_reads_use_the_board_scoring(self):
+        s = mt.build_snapshot(fake_raw(), TODAY)
+        reads = {r["sector"]: r for r in s["sector_reads"]}
+        self.assertEqual(list(reads), [name for name, _, _ in mt.SECTOR_MACRO])
+        spx = next(m for m in s["markets"] if m["id"] == "ndx")
+        self.assertEqual(reads["Information Technology"]["score"], spx["score"])  # same weights as the Nasdaq 100, same score
+        self.assertEqual(mt.sector_name(" communication "), "Communication Services")
+        self.assertIsNone(mt.sector_name("Cash and/or Derivatives"))
+        day = s["movers"]["periods"][0]
+        self.assertIn("Communication Services", [x["sector"] for x in day["sectors"]])
+        self.assertTrue(all("read" in r for r in day["gainers"]))
+        self.assertEqual(day["fit"]["with_read"] + day["fit"]["against"], sum(x["fit"] is not None for x in day["sectors"]))
 
     def test_without_the_index_the_stocks_set_the_dates(self):
         data, _ = self.market()
