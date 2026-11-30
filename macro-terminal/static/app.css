@@ -199,6 +199,10 @@ td.wrap { min-width: 28ch; max-width: 70ch; }
 .bar-row { display: grid; grid-template-columns: 11rem minmax(0, 1fr) 7ch; align-items: center; gap: var(--space-sm); width: 100%; min-height: 32px; padding: 0 var(--space-2xs); border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); }
 .bar-row > span:first-child { display: flex; align-items: center; min-width: 0; }
 .bar-row .measured { text-align: right; }
+.bars--axis { position: relative; }
+.bars--axis .bars__axis { position: absolute; inset: 0; display: grid; grid-template-columns: 11rem minmax(0, 1fr) 7ch; align-items: stretch; gap: var(--space-sm); padding: 0 var(--space-2xs); pointer-events: none; }
+.bars__axis .hbar { height: auto; }
+.bars__axis .hbar i { top: 0; bottom: 0; }
 .bar-row:hover, .bars--movers li:hover, .movers__list li:hover, .bars--movers li:focus-visible, .movers__list li:focus-visible { background: color-mix(in oklab, var(--color-paper-2), var(--color-ink) 6%); }
 .bars--movers li, .movers__list li { border-radius: 4px; cursor: default; }
 .bars--movers li:focus-visible, .movers__list li:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
@@ -279,7 +283,7 @@ code { padding: var(--space-3xs) var(--space-2xs); border-radius: 4px; backgroun
   .groups { grid-template-columns: minmax(0, 1fr); }
   .updated { display: none; }
   .rows li { grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); }
-  .bars li, .bar-row { grid-template-columns: 7.5rem minmax(0, 1fr) 7ch; }
+  .bars li, .bar-row, .bars--axis .bars__axis { grid-template-columns: 7.5rem minmax(0, 1fr) 7ch; }
   .drivers li { grid-template-columns: 4rem minmax(0, 1fr) 7ch; }
   .drivers li > :last-child { display: none; }
   .checks--row { grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }

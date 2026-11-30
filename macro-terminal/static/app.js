@@ -240,7 +240,7 @@ addEventListener("scroll", () => { if (tipFocus) tipAtFocus(); else tip.hidden =
 const motionOn = () => document.documentElement.dataset.motion !== "off" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
 let animate = true;
 // A bar from its zero line: positive values grow rightward from it, negative leftward. i staggers the grow-in.
-const hbar = (v, pos, i, extra = "") => `<div class="hbar" aria-hidden="true"><span class="${v >= 0 ? "pos" : "neg"}" style="left:${pos(Math.min(0, v))}%;width:${(Math.abs(+pos(v) - +pos(0))).toFixed(1)}%;--i:${i}"></span><i class="hbar__zero" style="left:${pos(0)}%"></i>${extra}</div>`;
+const hbar = (v, pos, i, extra = "", zero = true) => `<div class="hbar" aria-hidden="true"><span class="${v >= 0 ? "pos" : "neg"}" style="left:${pos(Math.min(0, v))}%;width:${(Math.abs(+pos(v) - +pos(0))).toFixed(1)}%;--i:${i}"></span>${zero ? `<i class="hbar__zero" style="left:${pos(0)}%"></i>` : ""}${extra}</div>`;
 const scaleOf = (values) => { const all = values.concat([0]), lo = Math.min(...all), span = (Math.max(...all) - lo) || 1; return (v) => (((v - lo) / span) * 100).toFixed(1); };
 const leanWord = (fit) => fit == null ? "" : fit ? ", and it moved with it" : ", and it moved against it";
 
@@ -254,9 +254,11 @@ function sectorBars(sec) {
       (r.drivers || []).length ? "Biggest movers in it: " + r.drivers.map((x) => `${x.symbol} ${signed(x.ret, 1)}%`).join(", ") : "",
       S.movers ? "Select to see its stocks on the Movers tab" : ""] };
     return `<li><button type="button" class="bar-row" data-sector-open="${esc(r.sector || "")}"${tipAttr(tipData)}><span>${r.read ? dot(r.read.bias, `${r.label}: macro read ${r.read.bias.toLowerCase()}`) : ""}${esc(r.label)}</span>
-    ${hbar(r.ret, pos, i, mark)}<span class="measured">${signed(r.ret, 1)}%</span></button></li>`;
+    ${hbar(r.ret, pos, i, "", false)}<span class="measured">${signed(r.ret, 1)}%</span></button></li>`;
   }).join("");
-  return `<ul class="bars bars--click">${rows}</ul>
+  // The zero line and the S&P 500 line run unbroken down the whole list, over the same columns as the rows.
+  const axis = `<li class="bars__axis" aria-hidden="true"><span></span><div class="hbar"><i class="hbar__zero" style="left:${pos(0)}%"></i>${mark}</div><span></span></li>`;
+  return `<ul class="bars bars--click bars--axis">${rows}${axis}</ul>
     <p class="card__note muted">SPDR sector funds, price return over the month to ${day(sec.date)}.${sec.market == null ? "" : ` The dashed line is the S&amp;P 500 fund at ${signed(sec.market, 1)}%.`} The dot is the sector's macro read; select a sector for what drove it.</p>`;
 }
 
