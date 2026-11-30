@@ -1,8 +1,8 @@
 # Macro Terminal
 
 A local read of US macro data from FRED: 21 indicators scored for direction, rolled into a bias for six markets,
-with a chart snapshot (credit ladder, curve slope, recession odds, term premium), how the current regime has
-tended to play out, last month's sector moves, the post-midterm history of the S&P 500 and the latest from the Fed.
+with a chart snapshot (credit ladder, curve slope, recession odds, term premium), the stocks that moved the
+S&P 500, how the current regime has tended to play out, last month's sector moves, the post-midterm history of the S&P 500 and the latest from the Fed.
 
 ## Run it
 
@@ -16,29 +16,27 @@ tended to play out, last month's sector moves, the post-midterm history of the S
 
    It opens http://127.0.0.1:8765 in your browser. Ctrl+C in Terminal stops it.
 
-The core needs no packages. Two panels are optional: the midterm history and the sector moves read prices
-through yfinance (`python3 -m pip install yfinance`, already in your macro-env). Without it those panels say so
+The core needs no packages. Three panels are optional: the midterm history, the sector moves and the S&P 500
+movers read prices through yfinance (`python3 -m pip install yfinance`, already in your macro-env). Without it those panels say so
 and everything else works.
 
 It refreshes itself while running: weekdays at 8:37 AM, 10:07 AM and 5:07 PM New York time, just after the
 main releases land, and on start-up or wake if it missed one. An open page checks back every five minutes and
 when you return to the tab. The Refresh button pulls everything now. Data is kept in `cache.json`.
 
-## Benchmarks (beta)
+## What moved the S&P 500
 
-The Benchmarks tab rebuilds the benchmark lines from ETF total returns (via yfinance) and can compare them with
-your own figures: paste the table from your report, or choose a CSV. Pasted figures are read and kept in your
-browser only, never sent anywhere or written to this repo, and lines named Caerus are dropped. The Gap view shows
-how far each stand-in is from your figures. Periods follow the firm report it was checked against: 1, 3, 5 and
-10 years start at the month-end before the date that many years back.
-
-To remove the beta: delete `benchmarks.py`, `test_benchmarks.py` and `static/benchmarks.js`, then the lines marked
-"benchmarks (beta)" in `macro_terminal.py`, `static/index.html`, `static/app.js` and `test_macro_terminal.py`.
-The terminal runs and its tests pass without them.
+A Board section, beside the macro read and not part of any score: for the last day, week or month, the S&P 500's
+move, how many members rose and fell, the stocks that added or took away the most points, the top 10 gainers and
+losers, and recent Yahoo Finance headlines for the biggest movers. Members and their weights come from the daily
+holdings file of iShares' S&P 500 fund (IVV); prices come from Yahoo through yfinance, like the sector panel. A
+stock's contribution is its weight at the start of the period times its return, so the contributions add up to the
+index's move, and the panel shows that sum beside the index's own figure as a check. Optional like the other Yahoo
+panels: if it fails, the rest of the terminal is unaffected.
 
 ## Replays
 
-Board, Rates and Benchmarks each end with a closed section. Nothing for it loads until you open it, so the
+Board and Rates each end with a closed section. Nothing for it loads until you open it, so the
 terminal loads as it did before the replays existed. Opening one loads that chart only, drawn on the latest
 month; press Play to run it month by month. A section you leave open stays open next time.
 
@@ -52,10 +50,6 @@ month; press Play to run it month by month. A section you leave open stays open 
   added, for the last 60 month-ends, and a market by month heatmap. Built with the board's own scoring code on
   the figures as they were published at each month-end (FRED's ALFRED archive), so a past month shows the read
   the board would have given then. The last frame is today's board.
-- Benchmarks, "Your returns vs. benchmarks over time": paste a return history (a date column, then period
-  returns in % per series, monthly or longer) to see its rolling 12-month excess return, growth of 100 and
-  up/down capture against up to four benchmark stand-ins. The figures stay in your browser; Caerus columns are
-  dropped.
 
 Every replay has play/pause, speed and a date slider, and stops drawing when it is closed, scrolled out of view
 or the tab is hidden. An open replay reloads itself when the terminal takes in new data. They are labelled
@@ -95,7 +89,6 @@ The Method tab in the app explains the scoring and lists any series that failed 
 ## Test it
 
     python3 test_macro_terminal.py
-    python3 test_benchmarks.py
     python3 test_viz_frames.py
 
 Runs offline on synthetic data: the scoring maths, the snapshot build and the server.

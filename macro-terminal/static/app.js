@@ -14,14 +14,15 @@ const store = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem("mt." + key)) ?? fallback; } catch (e) { return fallback; } },
   set(key, value) { try { localStorage.setItem("mt." + key, JSON.stringify(value)); } catch (e) { /* private mode: keep going */ } },
 };
-const DEFAULT_CHARTS = ["PAYEMS", "UNRATE", "PCEPILFE", "CPIAUCSL", "DGS10", "slope", "credit", "recprob", "GDPC1"];
+try { localStorage.removeItem("mt.benchmarks.upload"); } catch (e) { /* storage blocked: nothing was kept */ }  // the Benchmarks tab is gone: clear the report table it kept in this browser
+const DEFAULT_CHARTS =["PAYEMS", "UNRATE", "PCEPILFE", "CPIAUCSL", "DGS10", "slope", "credit", "recprob", "GDPC1"];
 const freshPrefs = () => ({ ids: [...DEFAULT_CHARTS], view: {}, range: 5, shade: true });
 let prefs = Object.assign(freshPrefs(), store.get("snapshot", {}));
 // Charts that were merged into one card keep their place in a saved layout.
 prefs.ids = [...new Set(prefs.ids.map((id) => ({ "10y2y": "slope", "10y3m": "slope" }[id] || id)))];
 const RAMP = ["", "line--ago", "line--old"];  // one hue stepped in lightness, always in this order
 const VIEW_LABELS = { "y/y": "Year on year", "3m annualised": "3-month pace", "q/q annualised": "Quarterly pace", "level": "Level", "monthly change": "Monthly change" };
-const SIDE_SOURCES = { sp500: "S&P 500 history", sectors: "Sector prices", fed: "Fed feeds", benchmarks: "Benchmark prices" };
+const SIDE_SOURCES = { sp500: "S&P 500 history", sectors: "Sector prices", fed: "Fed feeds", movers: "S&P 500 stocks" };
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const num = (v, dp = 1) => v == null ? "n/a" : (+v.toFixed(dp) || 0).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp }).replace("-", "−");
@@ -222,6 +223,52 @@ function sectorBars(sec) {
     <p class="card__note muted">SPDR sector funds, price return over the month to ${day(sec.date)}.${sec.market == null ? "" : ` The dashed line is the S&amp;P 500 fund at ${signed(sec.market, 1)}%.`}</p>`;
 }
 
+// ---------- the S&P 500's movers: stock prices beside the macro read, never part of its scores ----------
+
+let moverPeriod = store.get("movers", "day");
+const pct = (v, dp = 1) => `<span class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${signed(v, dp)}%</span>`;
+const quote = (r) => `<a class="ticker" href="https://finance.yahoo.com/quote/${encodeURIComponent(r.symbol)}" target="_blank" rel="noopener">${esc(r.symbol)}</a>`;
+
+function contribBars(rows) {
+  const all = rows.map((r) => r.contrib).concat([0]), lo = Math.min(...all), span = (Math.max(...all) - lo) || 1;
+  const pos = (v) => (((v - lo) / span) * 100).toFixed(1);
+  return `<ul class="bars bars--movers">${rows.map((r) => `<li>${quote(r)}<span class="movers__name muted">${esc(r.name)}</span>
+    <div class="hbar" aria-hidden="true"><span class="${r.contrib >= 0 ? "pos" : "neg"}" style="left:${pos(Math.min(0, r.contrib))}%;width:${((Math.abs(r.contrib) / span) * 100).toFixed(1)}%"></span><i class="hbar__zero" style="left:${pos(0)}%"></i></div>
+    <span class="measured">${signed(r.contrib, 2)}</span><span class="measured">${pct(r.ret)}</span></li>`).join("")}</ul>`;
+}
+
+const moverList = (rows) => `<ol class="movers__list">${rows.map((r) => `<li>${quote(r)}<span class="movers__name muted">${esc(r.name)}</span><span class="measured">${pct(r.ret)}</span></li>`).join("")}</ol>`;
+
+function movers() {
+  const M = S.movers, head = `<h2>What moved the S&amp;P 500</h2>`;
+  if (!M) return `<section id="movers">${head}<p class="notice">${esc(S.errors.movers || "The S&P 500 stock prices did not load. Press Refresh to try again.")}</p></section>`;
+  const p = M.periods.find((x) => x.key === moverPeriod) || M.periods[0];
+  const span = p.key === "day" ? (M.live ? `so far on ${day(p.end)}, while the market is open` : `the close on ${day(p.end)} against ${day(p.start)}`) : `closes from ${day(p.start)} to ${day(p.end)}`;
+  const top = p.adders.reduce((a, r) => a + r.contrib, 0);
+  const stats = [
+    p.index != null && [pct(p.index, 2), "S&P 500", `Price return, ${span}`],
+    [`${p.up} <span class="muted">up</span> · ${p.down} <span class="muted">down</span>`, "Members", `${p.stocks} stocks with a price on both days, ${num(p.weight, 1)}% of the index by weight`],
+    p.adders.length && [`${signed(top, 2)} <span class="muted">pts</span>`, `Added by the top ${p.adders.length}`, `Percentage points of the move, led by ${esc(p.adders[0].symbol)} at ${signed(p.adders[0].contrib, 2)}`],
+  ].filter(Boolean).map((c) => `<li><span class="reading">${c[0]}</span><strong>${c[1]}</strong><span class="muted">${c[2]}</span></li>`).join("");
+  const named = [...p.adders, ...p.takers].filter((r) => (M.news[r.symbol] || []).length).slice(0, 4);
+  const news = named.map((r) => `<li><p class="movers__who">${quote(r)} ${pct(r.ret)} <span class="muted">· ${signed(r.contrib, 2)} points</span></p>
+    <ul>${M.news[r.symbol].slice(0, 2).map((n) => `<li><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><span class="feed__meta muted">${n.publisher ? `<span>${esc(n.publisher)}</span>` : ""}${n.date ? `<span class="measured">${day(n.date)}</span>` : ""}</span></li>`).join("")}</ul></li>`).join("");
+  const check = p.index != null ? ` The stocks covered add up to ${signed(p.total, 2)}% against the index's own ${signed(p.index, 2)}%.` : "";
+  return `<section id="movers"><div class="section__head">${head}
+      <div class="seg" role="group" aria-label="Period for the movers">${M.periods.map((x) => `<button type="button" aria-pressed="${x === p}" data-movers="${x.key}">${esc(x.label)}</button>`).join("")}</div></div>
+    <p>Which stocks drove the index, from their prices alone. This sits beside the macro read and is not part of any score.</p>
+    <div class="panels movers">
+      <div class="movers__sum"><ul class="checks checks--row">${stats}</ul></div>
+      <div><h3>Who added and took away the most</h3>${p.adders.length || p.takers.length ? contribBars([...p.adders, ...p.takers]) : `<p class="muted">No stock moved the index.</p>`}
+        <p class="card__note muted">Points of the index's move: a stock's weight at the start times its return. The second figure is the stock's own return.</p></div>
+      <div><h3>Top gainers</h3>${moverList(p.gainers)}</div>
+      <div><h3>Top losers</h3>${moverList(p.losers)}</div>
+      ${news ? `<div class="movers__news"><h3>In the headlines</h3><ul class="movers__stories">${news}</ul>
+        <p class="card__note muted">Recent headlines from Yahoo Finance for the biggest movers of the day and week, unchecked and unranked. Read them as context, not as the cause.</p></div>` : ""}
+    </div>
+    <p class="card__note muted">Members and weights from the holdings of iShares' S&amp;P 500 fund (IVV)${M.holdings_date ? ` as of ${day(M.holdings_date)}` : ""}; prices from Yahoo Finance, price return only.${check}</p></section>`;
+}
+
 function leanings() {
   const r = S.regime;
   if (!r) return "";
@@ -278,6 +325,7 @@ function board() {
     <div class="panels markets">${tiles}</div></section>
   <section id="ledger"><h2>What is driving ${esc(m.label)}</h2><p>${esc(m.note)}</p>
     <div class="panels groups">${groups}</div></section>
+  ${movers()}
   ${leanings()}
   ${midterm()}`;
 }
@@ -394,6 +442,9 @@ function method() {
     <p>Credit is scored on the Baa spread: Moody's Baa corporate yield minus the 10-year Treasury, which FRED carries back decades. The single-A, BB and high-yield spreads are ICE BofA indices, measured against the whole Treasury curve with ratings averaged across Moody's, S&amp;P and Fitch. Since April 2026 FRED keeps only three years of ICE data and licenses it for internal use, so those spreads are shown but not scored.</p>
     <h2>The midterm panel and the Fed feed</h2>
     <p>FRED is licensed to carry only ten years of the S&amp;P 500, so the midterm panel reads daily closes back to 1950 from Yahoo Finance through the yfinance package. Each window runs from the close on election day, or the last close before it in the years the exchange shut for the vote, to the close one year later. Returns are price only, with no dividends, so other sources that count from month-end or include dividends will differ a little.</p>
+    <h2>What moved the S&amp;P 500</h2>
+    <p>The Board's movers panel reads stock prices, not macro data, and feeds no score. The members and their index weights come from the daily holdings file of iShares' S&amp;P 500 fund (IVV), which holds every member at its index weight; three months of daily closes for each come from Yahoo Finance. Day is the latest close against the one before (during market hours, the price so far today), Week and Month start from the last close at least 7 and 30 days earlier. A stock counts only if it has a close on both days.</p>
+    <p>A stock's contribution is its weight at the start of the period times its return, in percentage points, so the contributions add up to the index's price move; the panel shows that total beside the index's own move as a check. The two differ a little because the fund's weights are a day old and the index uses float-adjusted shares. Headlines for the biggest movers come from Yahoo Finance's feed for each stock and are not checked or ranked.</p>
     <p>Sector moves use the SPDR sector funds from the same Yahoo source. Policy releases and speeches come straight from the Federal Reserve's public feeds. All three are optional: if one fails, the rest of the terminal is unaffected.</p>
     <h2>Credit spreads and the regime notes</h2>
     <p>The bias score reads credit through Moody's Baa yield over the 10-year Treasury, because its history runs back decades. The Single-A, BBB and BB lines are ICE BofA indices, which bucket bonds by the average of Moody's, S&amp;P and Fitch ratings and measure the spread against the whole Treasury curve. FRED now keeps only three years of them, so they are for reading the ladder, not for scoring, and Baa is not drawn on the same axis because it is built a different way.</p>
@@ -415,8 +466,7 @@ function render() {
   document.querySelectorAll(".tabs a").forEach((a) => a.getAttribute("href") === "#" + view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   if (!S) return;
   if (view === "board" && arg) market = arg;
-  const views = { board, snapshot, indicators: () => indicators(arg), rates, calendar, method,
-    benchmarks: () => typeof benchmarksView === "function" ? benchmarksView() : board() };  // benchmarks (beta)
+  const views = { board, snapshot, indicators: () => indicators(arg), rates, calendar, method };
   app.innerHTML = (views[view] || board)();
   // An open row lives inside a table that may scroll sideways: hold it to the visible width.
   app.querySelectorAll(".detail__in").forEach((d) => { d.style.maxWidth = d.closest(".scroll").clientWidth - 48 + "px"; });
@@ -486,6 +536,7 @@ app.addEventListener("click", (e) => {
   else if (d.remove) setPrefs(() => { prefs.ids = prefs.ids.filter((id) => id !== d.remove); });
   else if ("reset" in d) setPrefs(() => { prefs = freshPrefs(); });
   else if ("seen" in d) { store.set("seen", fingerprint()); render(); }
+  else if (d.movers) { moverPeriod = d.movers; store.set("movers", moverPeriod); render(); }
 });
 app.addEventListener("change", (e) => {
   if (e.target.id === "add" && e.target.value) setPrefs(() => { prefs.ids.push(e.target.value); });

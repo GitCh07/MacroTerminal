@@ -83,11 +83,31 @@ def fake_raw(today=TODAY, seed=7):
                 link="https://www.federalreserve.gov/newsevents/speech/sample.htm")]
     sectors = {sym: [[d.isoformat(), 100 + (n - 5) * 0.12 * j + rng.gauss(0, 0.2)] for j, d in enumerate(days[-63:])]
                for n, sym in enumerate(mt.SECTORS)}
-    raw = dict(obs=obs, errors={}, release_of=release_of, release_dates=release_dates, sp500=sp, fed=fed, sectors=sectors)
-    if mt.benchmarks:  # benchmarks (beta)
-        from test_benchmarks import fake_closes
-        raw["benchmarks"] = fake_closes(today)
+    raw = dict(obs=obs, errors={}, release_of=release_of, release_dates=release_dates, sp500=sp, fed=fed, sectors=sectors,
+               movers=fake_movers(days[-63:], rng))
     return raw
+
+
+SAMPLE_NAMES = ["NVIDIA CORP", "APPLE INC", "MICROSOFT CORP", "AMAZON COM INC", "BROADCOM INC", "META PLATFORMS INC CLASS A",
+                "ALPHABET INC CLASS A", "TESLA INC", "BERKSHIRE HATHAWAY INC CLASS B", "JPMORGAN CHASE & CO"]
+
+
+def fake_movers(days, rng):
+    """Forty made-up S&P 500 members on the given days, the first running well ahead. Shapes only, not real prices."""
+    holdings, closes = [], {}
+    for n in range(40):
+        symbol = ["NVDA", "AAPL", "MSFT", "AMZN", "AVGO", "META", "GOOGL", "TSLA", "BRK-B", "JPM"][n] if n < 10 else "S%02d" % n
+        drift = 0.004 if n == 0 else rng.uniform(-0.002, 0.002)
+        level, rows = 100.0, []
+        for d in days:
+            level *= 1 + drift + rng.gauss(0, 0.012)
+            rows.append([d.isoformat(), round(level, 2)])
+        closes[symbol] = rows
+        holdings.append(dict(symbol=symbol, name=SAMPLE_NAMES[n] if n < 10 else "SAMPLE COMPANY %d" % n,
+                             sector="Information Technology" if n < 5 else "Financials", weight=round(8 / (1 + n * 0.4), 3)))
+    news = {"NVDA": [dict(title="A sample headline for the offline page", link="https://example.com/sample",
+                          publisher="Sample Wire", date=days[-1].isoformat())]}
+    return dict(holdings=holdings, holdings_date=days[-2].isoformat(), closes=closes, news=news, live=False)
 
 
 class Maths(unittest.TestCase):
@@ -239,6 +259,133 @@ class History(unittest.TestCase):
                 sys.modules["yfinance"] = saved
 
 
+class Movers(unittest.TestCase):
+    DAYS = [date(2026, 11, 2) + timedelta(days=i) for i in range(40) if (date(2026, 11, 2) + timedelta(days=i)).weekday() < 5]
+
+    def market(self):
+        """Three stocks whose weights are their true end-of-period caps, and the index they make up."""
+        shares, paths = {"AAA": 6, "BBB": 3, "CCC": 1}, {"AAA": 0.004, "BBB": -0.002, "CCC": 0.001}
+        closes = {s: [[d.isoformat(), 10 * (1 + g) ** i] for i, d in enumerate(self.DAYS)] for s, g in paths.items()}
+        cap = lambda i: sum(shares[s] * closes[s][i][1] for s in shares)
+        weights = [dict(symbol=s, name=s + " INC", sector="Tech", weight=shares[s] * closes[s][-1][1] / cap(-1) * 100) for s in shares]
+        index = [[d.isoformat(), cap(i)] for i, d in enumerate(self.DAYS)]
+        return dict(holdings=weights, closes=closes), index
+
+    def test_contributions_add_up_to_the_index_move(self):
+        data, index = self.market()
+        got = mt.stock_movers(data, index)
+        self.assertEqual([p["key"] for p in got["periods"]], ["day", "week", "month"])
+        for p in got["periods"]:
+            self.assertAlmostEqual(p["total"], p["index"], places=2)
+            self.assertAlmostEqual(sum(r["contrib"] for r in p["gainers"]), p["index"], places=2)
+            self.assertEqual((p["up"], p["down"], p["stocks"], p["weight"]), (2, 1, 3, 100.0))
+        day, week = got["periods"][0], got["periods"][1]
+        self.assertEqual((day["start"], day["end"]), (self.DAYS[-2].isoformat(), self.DAYS[-1].isoformat()))
+        self.assertEqual(week["start"], self.DAYS[-6].isoformat())  # seven calendar days back, a Friday to a Friday
+        self.assertEqual([r["symbol"] for r in day["gainers"]], ["AAA", "CCC", "BBB"])
+        self.assertEqual([r["symbol"] for r in day["adders"]], ["AAA", "CCC"])
+        self.assertEqual([r["symbol"] for r in day["takers"]], ["BBB"])
+        self.assertAlmostEqual(day["gainers"][0]["ret"], 0.4, places=2)
+
+    def test_a_stock_missing_a_day_is_left_out(self):
+        data, index = self.market()
+        data["closes"]["CCC"] = data["closes"]["CCC"][:-1]  # no close on the latest day
+        data["closes"]["DDD"] = data["closes"]["AAA"][-3:]  # listed three days ago, and not in the holdings
+        got = mt.stock_movers(data, index)
+        day, month = got["periods"][0], got["periods"][2]
+        self.assertEqual({r["symbol"] for r in day["gainers"]}, {"AAA", "BBB"})
+        self.assertLess(day["weight"], 100)
+        self.assertNotIn("DDD", [r["symbol"] for r in month["gainers"]])
+
+    def test_without_the_index_the_stocks_set_the_dates(self):
+        data, _ = self.market()
+        day = mt.stock_movers(data)["periods"][0]
+        self.assertIsNone(day["index"])
+        self.assertEqual(day["end"], self.DAYS[-1].isoformat())
+
+    def test_headline_picks_are_the_biggest_contributors(self):
+        data, index = self.market()
+        self.assertEqual(mt.headline_picks(mt.stock_movers(data, index)), ["AAA", "CCC", "BBB"])
+        self.assertEqual(mt.headline_picks(None), [])
+
+    def test_holdings_file(self):
+        head = 'iShares Core S&P 500 ETF\nFund Holdings as of,"Nov 26, 2026"\nInception Date,"May 15, 2000"\n\xa0\n'
+        cols = "Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Notional Value,Quantity,Price,Location\n"
+        rows = ''.join('"T%03d","COMPANY %d","Industrials","Equity","1,000.00","0.20","1,000.00","10.00","100.00","United States"\n' % (n, n) for n in range(420))
+        rows += '"BRKB","BERKSHIRE HATHAWAY INC CLASS B","Financials","Equity","9,000.00","1.60","9,000.00","2.00","450.00","United States"\n'
+        rows += '"USD","USD CASH","Cash and/or Derivatives","Cash","500.00","0.03","500.00","500.00","100.00","United States"\n'
+        rows += '"ESZ6","S&P500 EMINI DEC 26","Cash and/or Derivatives","Futures","0.00","0.00","9,000.00","3.00","6800.00","United States"\n'
+        asof, got = mt.parse_holdings(head + cols + rows + '\n"The content contained herein is owned or licensed by BlackRock."\n')
+        self.assertEqual(asof, "2026-11-26")
+        self.assertEqual(len(got), 421)
+        self.assertEqual(got[-1], dict(symbol="BRK-B", name="BERKSHIRE HATHAWAY INC CLASS B", sector="Financials", weight=1.6))
+        with self.assertRaises(RuntimeError):
+            mt.parse_holdings("<html>Access denied</html>")
+        with self.assertRaises(RuntimeError):
+            mt.parse_holdings(cols + rows.split("\n", 1)[0])
+
+    def test_movers_history_reads_the_holdings_prices_and_headlines(self):
+        cols = "Ticker,Name,Sector,Asset Class,Market Value,Weight (%)\n"
+        csv_text = "﻿iShares Core S&P 500 ETF\nFund Holdings as of,\"Nov 26, 2026\"\n\n" + cols + "".join(
+            '"T%03d","COMPANY %d","Industrials","Equity","1.00","%.2f"\n' % (n, n, 0.5 if n else 5) for n in range(410))
+        days = [datetime(2026, 9, 1) + timedelta(days=i) for i in range(80)]
+
+        class Column:
+            def __init__(self, g): self.g = g
+            def dropna(self): return self
+            def items(self): return [(d, 100 * (1 + self.g) ** i) for i, d in enumerate(days)]
+
+        class Frame(dict):
+            pass
+
+        asked = {}
+
+        class Fake:
+            @staticmethod
+            def download(symbols, **kw):
+                asked.update(kw, n=len(symbols))
+                return {"Close": Frame({s: Column(0.01 if s == "T000" else 0.0) for s in symbols[:-1]})}  # the last one fails
+
+            @staticmethod
+            def Ticker(symbol):
+                return type("T", (), {"news": [{"content": {"title": symbol + " news", "pubDate": "2026-11-19T10:00:00Z",
+                                                            "canonicalUrl": {"url": "https://example.com/" + symbol}}}]})()
+
+        class Reply:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n): return csv_text.encode("utf-8")
+
+        saved, opener = sys.modules.get("yfinance"), mt.urllib.request.urlopen
+        try:
+            sys.modules["yfinance"] = Fake
+            mt.urllib.request.urlopen = lambda request, **kw: Reply()
+            data = mt.movers_history()
+        finally:
+            mt.urllib.request.urlopen = opener
+            sys.modules.pop("yfinance", None)
+            if saved:
+                sys.modules["yfinance"] = saved
+        self.assertEqual((asked["n"], asked["auto_adjust"]), (410, False))
+        self.assertEqual((len(data["closes"]), data["holdings_date"], data["live"]), (409, "2026-11-26", False))
+        self.assertEqual(list(data["news"]), ["T000"])  # only T000 moved, so it is the one pick with headlines
+        self.assertEqual(mt.stock_movers(data)["periods"][0]["adders"][0]["symbol"], "T000")
+
+    def test_headlines_in_both_layouts_and_only_https(self):
+        new = [{"id": "1", "content": {"title": " Nvidia  rallies ", "pubDate": "2026-11-24T14:00:00Z", "provider": {"displayName": "Reuters"},
+                                       "canonicalUrl": {"url": "https://example.com/a"}, "clickThroughUrl": None}},
+               {"id": "2", "content": {"title": "Older story", "pubDate": "2026-11-20T09:00:00Z", "provider": {"displayName": "AP"},
+                                       "canonicalUrl": None, "clickThroughUrl": {"url": "https://example.com/b"}}},
+               {"id": "3", "content": {"title": "Sneaky", "pubDate": "2026-11-25T09:00:00Z", "canonicalUrl": {"url": "javascript:alert(1)"}}}]
+        got = mt.parse_news(new)
+        self.assertEqual([n["title"] for n in got], ["Nvidia rallies", "Older story"])
+        self.assertEqual((got[0]["publisher"], got[0]["date"], got[1]["link"]), ("Reuters", "2026-11-24", "https://example.com/b"))
+        old = [{"title": "Flat layout", "link": "https://example.com/c", "publisher": "Wire", "providerPublishTime": 1795000000}]
+        self.assertEqual(mt.parse_news(old)[0]["publisher"], "Wire")
+        self.assertEqual(mt.parse_news(None), [])
+        self.assertEqual(len(mt.parse_news(new * 3, limit=3)), 3)
+
+
 class Schedule(unittest.TestCase):
     NY = mt.NEW_YORK
 
@@ -326,10 +473,10 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(len(s["fed"]), 2)
         self.assertEqual(len(s["regime"]["leanings"]), 3)
         self.assertEqual([m["id"] for m in s["markets"]], ["spx", "ndx", "rut", "eafe", "em", "ust", "agg", "usd", "gold"])
-        if mt.benchmarks:  # benchmarks (beta)
-            self.assertEqual(len(s["benchmarks"]["lines"]), len(mt.benchmarks.LINES))
         self.assertEqual(len(s["sectors"]["sectors"]), len(mt.SECTORS) - 1)
         self.assertIsNotNone(s["sectors"]["market"])
+        self.assertEqual([p["key"] for p in s["movers"]["periods"]], ["day", "week", "month"])
+        self.assertEqual(len(s["movers"]["periods"][0]["gainers"]), mt.MOVERS_SHOWN)
         prob = next(e for e in s["extras"] if e["id"] == "recprob")["views"][0]["points"]
         self.assertAlmostEqual(prob[-1][1], s["recession"]["curve"]["probability"] * 100, places=1)  # chart ends on the Board's figure
 
@@ -342,12 +489,21 @@ class Snapshot(unittest.TestCase):
 
     def test_the_optional_sources_can_be_missing(self):
         raw = fake_raw()
-        del raw["sp500"], raw["fed"], raw["sectors"]
+        del raw["sp500"], raw["fed"], raw["sectors"], raw["movers"]
         raw["errors"]["sp500"] = "needs yfinance"
         s = mt.build_snapshot(raw, TODAY)
         self.assertIsNone(s["midterm"])
         self.assertIsNone(s["sectors"])
+        self.assertIsNone(s["movers"])
         self.assertEqual(s["fed"], [])
+        self.assertEqual(len(s["markets"]), len(mt.MARKETS))
+
+    def test_bad_stock_prices_cost_only_their_panel(self):
+        raw = fake_raw()
+        raw["movers"]["closes"]["NVDA"] = [["not a date", 1.0], ["2026-11-12", 2.0]]
+        s = mt.build_snapshot(raw, TODAY)
+        self.assertIsNone(s["movers"])
+        self.assertIn("movers", s["errors"])
         self.assertEqual(len(s["markets"]), len(mt.MARKETS))
 
     def test_a_failed_series_is_reported_not_fatal(self):

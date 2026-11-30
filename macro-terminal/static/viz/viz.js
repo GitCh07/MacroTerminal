@@ -1,6 +1,5 @@
-// Macro Terminal replays. Draws the frames the refresh job writes to data/*.json; the only math here is
-// for figures the user pastes in, which never leave the browser.
-import { token, ramp, player, profile, series, heatmap, surface, bars, scatter } from "./components.js";
+// Macro Terminal replays. Draws the frames the refresh job writes to data/*.json; nothing is calculated here.
+import { token, ramp, player, profile, series, heatmap, surface, bars } from "./components.js";
 
 const root = document.getElementById("viz");
 const view = new URLSearchParams(location.search).get("view");
@@ -9,10 +8,8 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const month = (m) => MONTHS[+m.slice(5, 7) - 1] + " " + m.slice(0, 4);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const signed = (v, dp = 2) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(dp);
-const store = {  // browser storage can be missing or full; a replay never depends on it
-  get(k) { try { return JSON.parse(localStorage.getItem("mtviz." + k)); } catch { return null; } },
-  set(k, v) { try { v == null ? localStorage.removeItem("mtviz." + k) : localStorage.setItem("mtviz." + k, JSON.stringify(v)); } catch { /* not saved */ } },
-};
+// The benchmarks replay is gone: clear the return history it kept in this browser.
+try { localStorage.removeItem("mtviz.series"); localStorage.removeItem("mtviz.choice"); } catch { /* storage blocked: nothing kept */ }
 const players = [];
 
 async function data(name) {
@@ -155,131 +152,12 @@ async function bias(el) {
   players.push(player(q("[data-player]"), { labels, onFrame: frame, fps: 3, name: "month" }));
 }
 
-// ---------- Part C: uploaded figures against the benchmarks ----------
-
-// Paste or CSV: a date column, then one column of period returns in percent per series. Caerus is dropped.
-function parse(text) {
-  const lines = text.trim().split(/\r?\n/).filter((l) => l.trim());
-  if (lines.length < 2) throw new Error("Paste a header row and at least two dated rows.");
-  const cut = (l) => l.split(lines[0].includes("\t") ? "\t" : ",").map((c) => c.trim().replace(/^"|"$/g, ""));
-  const head = cut(lines[0]), keep = head.map((h, k) => k > 0 && h && !/caerus/i.test(h));
-  const dropped = head.filter((h, k) => k > 0 && /caerus/i.test(h)).length;
-  const rows = lines.slice(1).map(cut).map((r) => {
-    const raw = r[0], m = raw.match(/^(\d{4})-(\d{1,2})/) || raw.match(/^(\d{1,2})\/\d{1,2}\/(\d{2,4})$/);
-    if (!m) throw new Error(`"${raw}" is not a date. Use 2026-10-31 or 10/31/2026.`);
-    const [y, mo] = raw.includes("/") ? [m[2].length === 2 ? "20" + m[2] : m[2], m[1]] : [m[1], m[2]];
-    const num = (s) => { const t = (s || "").replace(/[%\s,]/g, ""); const neg = /^\(.*\)$/.test(t); const v = parseFloat(t.replace(/[()]/g, "")); return isFinite(v) ? (neg ? -v : v) : null; };
-    return { month: `${y}-${String(mo).padStart(2, "0")}`, values: r.map(num) };
-  }).sort((a, b) => (a.month < b.month ? -1 : 1));
-  if (new Set(rows.map((r) => r.month)).size !== rows.length) throw new Error("Two rows fall in the same month. Use one row per period, monthly or longer.");
-  const names = head.filter((_, k) => keep[k]);
-  if (!names.length) throw new Error(dropped ? "Only Caerus columns were found, and those are left out." : "No series columns were found after the date column.");
-  return { names, dropped, months: rows.map((r) => r.month), returns: names.map((n) => rows.map((r) => r.values[head.indexOf(n)])) };
-}
-
-const gap = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7));
-const back = (m, k) => { const t = +m.slice(0, 4) * 12 + +m.slice(5, 7) - 1 - k; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; };
-
-// Each uploaded row covers the time since the row before; the first row is assumed to cover the usual gap.
-function compare(u, si, levels, line) {
-  const level = (m) => { const k = levels.months.indexOf(m); return k < 0 ? null : line.levels[k]; };
-  const steps = u.months.map((m, k) => (k ? gap(u.months[k - 1], m) : null));
-  const usual = steps.slice(1).sort((a, b) => a - b)[Math.floor((steps.length - 1) / 2)] || 1;
-  const starts = u.months.map((m, k) => (k ? u.months[k - 1] : back(m, usual)));
-  const r = u.returns[si].map((v) => (v == null ? null : v / 100));
-  const b = u.months.map((m, k) => { const a = level(starts[k]), z = level(m); return a && z ? z / a - 1 : null; });
-  const index = [], bIndex = [], excess = [], capture = [];
-  let lv = 100, blv = 100, ok = true;
-  for (let k = 0; k < u.months.length; k++) {
-    ok = ok && r[k] != null && b[k] != null;
-    lv = ok ? lv * (1 + r[k]) : null; blv = ok ? blv * (1 + b[k]) : null;
-    index.push(lv); bIndex.push(blv);
-    let span = 0, j = k, grow = 1;  // trailing rows that add up to exactly twelve months
-    while (j >= 0 && span < 12 && r[j] != null) { span += j ? gap(u.months[j - 1], u.months[j]) : usual; grow *= 1 + r[j]; j--; }
-    const b0 = level(back(u.months[k], 12)), b1 = level(u.months[k]);
-    excess.push(span === 12 && b0 && b1 ? ((grow - 1) - (b1 / b0 - 1)) * 100 : null);
-    const pick = (up) => { const ks = []; for (let t = 0; t <= k; t++) if (r[t] != null && b[t] != null && (up ? b[t] > 0 : b[t] < 0)) ks.push(t); return ks; };
-    const ratio = (ks) => { if (!ks.length) return null; const g = (xs) => xs.reduce((a, x) => a * (1 + x), 1) ** (1 / xs.length) - 1; return (g(ks.map((t) => r[t])) / g(ks.map((t) => b[t]))) * 100; };
-    const up = ratio(pick(true)), down = ratio(pick(false));
-    capture.push(up != null && down != null ? [down, up] : null);
-  }
-  return { index, bIndex, excess, capture, usual };
-}
-
-async function bench(el) {
-  let levels;
-  try { levels = await data("benchmark_levels.json"); } catch { return missing(el, "Benchmarks over time"); }
-  const names = levels.lines.map((l) => l.name);
-  let u = store.get("series"), sel = store.get("choice") || {};
-  el.innerHTML = `<section class="v-section" aria-labelledby="v-bench-h">
-    <div class="v-head"><h2 id="v-bench-h">Over time, against the benchmarks</h2><p class="v-tag">${TAG}</p></div>
-    <p class="v-muted">Paste a return history to compare: a date column, then one column of period returns in percent per series, monthly or longer. It stays in this browser and is never sent anywhere. Caerus columns are left out.</p>
-    <details class="v-upload" ${u ? "" : "open"}><summary>Returns to compare</summary>
-      <textarea data-paste rows="6" spellcheck="false" aria-label="Paste returns" placeholder="Date, Your series&#10;2025-12-31, 1.20&#10;2026-01-31, -0.85"></textarea>
-      <div class="v-row"><button type="button" class="v-btn v-btn--primary" data-use>Use these figures</button>
-        <label class="v-btn v-file">Choose a CSV<input type="file" accept=".csv,.tsv,.txt" data-file></label>
-        <button type="button" class="v-btn" data-clear ${u ? "" : "hidden"}>Remove them</button></div>
-      <p class="v-note" data-msg role="status"></p></details>
-    <div data-out></div></section>`;
-  const q = (s) => el.querySelector(s), msg = q("[data-msg]");
-  const use = (text) => {
-    try { u = parse(text); store.set("series", u); msg.textContent = `Loaded ${u.names.length} series over ${u.months.length} periods.` + (u.dropped ? ` Left out ${u.dropped} Caerus column${u.dropped > 1 ? "s" : ""}.` : ""); q("[data-clear]").hidden = false; draw(); }
-    catch (e) { msg.textContent = e.message; }
-  };
-  q("[data-use]").addEventListener("click", () => use(q("[data-paste]").value));
-  q("[data-file]").addEventListener("change", async (e) => { const f = e.target.files[0]; if (f) use(await f.text()); });
-  q("[data-clear]").addEventListener("click", () => { u = null; store.set("series", null); q("[data-clear]").hidden = true; msg.textContent = "Removed from this browser."; draw(); });
-
-  function draw() {
-    while (players.length > 0) players.pop().destroy();
-    const out = q("[data-out]");
-    if (!u) { out.innerHTML = ""; return; }
-    const si = Math.min(sel.series || 0, u.names.length - 1);
-    const picked = (sel.benchmarks || []).filter((n) => names.includes(n));
-    const chosen = picked.length ? picked : [names.includes(u.names[si]) ? u.names[si] : "S&P 500 (TR)", "Bloomberg US Agg Bond TR USD"].filter((n, k, a) => names.includes(n) && a.indexOf(n) === k);
-    const c = cats(), colorOf = (k) => c[k + 1];
-    const results = chosen.map((n) => compare(u, si, levels, levels.lines.find((l) => l.name === n)));
-    const labels = u.months.map(month);
-    out.innerHTML = `<div class="v-controls">
-        <label class="v-field">Series <select data-series>${u.names.map((n, k) => `<option value="${k}" ${k === si ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
-        <fieldset class="v-picks"><legend>Benchmarks, up to four</legend>${names.map((n) => `<label><input type="checkbox" value="${esc(n)}" ${chosen.includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</fieldset>
-      </div>
-      <div class="v-controls"><div data-player></div></div>
-      <h3>Rolling 12-month excess return, in percentage points</h3><div class="v-chart" data-excess></div>
-      <h3>Growth of 100</h3><div class="v-chart" data-index></div>
-      <h3>Up and down capture</h3><div class="v-chart" data-capture></div><p class="v-note" data-capnote></p>
-      <p class="v-legend"><span><i class="v-key" style="--key:${c[0]}"></i>${esc(u.names[si])}</span>${chosen.map((n, k) => `<span><i class="v-key" style="--key:${colorOf(k)}"></i>${esc(n)}</span>`).join("")}</p>
-      <p class="v-source">Points sit only on the dates you uploaded, ${results[0]?.usual === 1 ? "monthly" : `every ${results[0]?.usual} months`}. Excess is the series' trailing 12-month return minus the benchmark's, in percentage points, shown once twelve months are covered. Capture compares the series with the benchmark in the periods the benchmark rose (up) or fell (down), since the first upload; 100 means it moved one for one. Benchmarks are the ETF stand-ins from the Benchmarks tab at month-end closes, through ${esc(levels.asof)}.</p>`;
-    out.querySelector("[data-series]").addEventListener("change", (e) => { sel = { ...sel, series: +e.target.value }; store.set("choice", sel); draw(); });
-    out.querySelectorAll(".v-picks input").forEach((box) => box.addEventListener("change", () => {
-      const on = [...out.querySelectorAll(".v-picks input:checked")].map((b) => b.value);
-      if (on.length > 4) { box.checked = false; return; }
-      sel = { ...sel, benchmarks: on }; store.set("choice", sel); draw();
-    }));
-    if (!results.length) return;
-    const ex = series(out.querySelector("[data-excess]"), { label: "Rolling 12-month excess return against each benchmark", dates: labels, unit: "", zero: true, dp: 2,
-      series: results.map((r, k) => ({ label: chosen[k], values: r.excess, color: colorOf(k) })) });
-    const ix = series(out.querySelector("[data-index]"), { label: "Growth of 100, the series against each benchmark", dates: labels, unit: "", dp: 1,
-      series: [{ label: u.names[si], values: results[0].index, color: c[0] }, ...results.map((r, k) => ({ label: chosen[k], values: r.bIndex, color: colorOf(k) }))] });
-    const cap = scatter(out.querySelector("[data-capture]"), { label: "Up capture against down capture for each benchmark", unit: "%", trail: 6,
-      x: { label: "Down capture", ref: 100 }, y: { label: "Up capture", ref: 100 },
-      points: results.map((r, k) => ({ label: chosen[k], color: colorOf(k), frames: r.capture })) });
-    const capNote = out.querySelector("[data-capnote]");
-    players.push(player(out.querySelector("[data-player]"), { labels, fps: 3, name: "period", onFrame: (i, f) => {
-      ex.show(i, f); ix.show(i, f); cap.show(i, f);
-      const none = chosen.filter((_, k) => !results[k].capture[i]);
-      capNote.textContent = none.length ? `No dot yet for ${none.join(", ")}: capture needs at least one period where that benchmark rose and one where it fell.` : "";
-    } }));
-  }
-  draw();
-}
-
 // ---------- boot ----------
 
 // The terminal says when it has new data; reload once the frames built for that data are in place.
 addEventListener("message", (e) => {
   if (e.source !== parent || e.origin !== location.origin || e.data?.mtviz !== "refresh") return;
-  const file = { bias: "bias_history.json", bench: "benchmark_levels.json" }[view] || "yield_curve.json";
+  const file = view === "bias" ? "bias_history.json" : "yield_curve.json";
   let tries = 0;
   const check = async () => {
     try { if ((await data(file)).built_for === e.data.for) return location.reload(); } catch { /* not there yet */ }
@@ -289,7 +167,7 @@ addEventListener("message", (e) => {
 });
 
 (async () => {
-  await ({ curve, bias, bench }[view] || curve)(root);
+  await ({ curve, bias }[view] || curve)(root);
   // Tell the terminal how tall this page is, so its frame shows everything without a second scrollbar.
   const tell = () => parent !== window && parent.postMessage({ mtviz: "height", h: Math.ceil(document.body.getBoundingClientRect().height) }, location.origin);
   new ResizeObserver(tell).observe(document.body);

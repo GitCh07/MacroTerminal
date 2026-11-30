@@ -14,11 +14,6 @@ from datetime import date, timedelta
 
 import macro_terminal as mt
 
-try:  # benchmarks (beta)
-    import benchmarks
-except ImportError:
-    benchmarks = None
-
 DATA = mt.HERE / "static" / "viz" / "data"
 
 # Treasury constant-maturity yields, monthly averages. Years drive the x-axis spacing.
@@ -218,28 +213,6 @@ def bias_frames(raw, today, months=BIAS_MONTHS, history=None):
                  if "assumed lag" in method.values() else ""))
 
 
-def benchmark_levels(closes):
-    """Month-end levels for each benchmark line (blends rebalanced monthly, as on the Benchmarks tab).
-    The latest month is the last close so far."""
-    series = {t: ([date.fromisoformat(d) for d, _ in rows], [c for _, c in rows]) for t, rows in closes.items() if rows}
-    lines, asof = [], None
-    for category, name, parts, note in benchmarks.LINES:
-        weights = benchmarks.flatten(parts)
-        if any(t not in series for t in weights):
-            continue
-        dates, vals = benchmarks.blend(series, weights)
-        ends = {}
-        for d, v in zip(dates, vals):
-            ends[month(d)] = round(v, 4)  # later days overwrite, so each month keeps its last close
-        lines.append(dict(name=name, category=category, blend=len(parts) > 1, levels=ends))
-        asof = max(asof or dates[-1], dates[-1])
-    months = sorted({m for line in lines for m in line["levels"]})
-    for line in lines:
-        line["levels"] = [line["levels"].get(m) for m in months]
-    return dict(title="Benchmark month-end levels", asof=asof.isoformat() if asof else None, months=months,
-                lines=lines) if lines else None
-
-
 def write(path, body):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(body, separators=(",", ":")))
@@ -257,8 +230,6 @@ def write_all(raw, key, today, out=None, built_for=None):
 
     jobs = {"yield_curve.json": curve,
             "bias_history.json": lambda: bias_frames(raw, today, history=fetch_history(key, today))}
-    if benchmarks and raw.get("benchmarks"):
-        jobs["benchmark_levels.json"] = lambda: benchmark_levels(raw["benchmarks"])
     errors = {}
     for name, job in jobs.items():
         try:

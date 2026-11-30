@@ -12,7 +12,8 @@
 
 ## Where the data comes from
 - **FRED (St. Louis Fed):** nearly everything. Free, official, the same source economists use. Needs a free API key.
-- **Yahoo Finance:** S&P 500 history back to 1950 and the sector funds. FRED only holds 10 years of the S&P under its licence.
+- **Yahoo Finance:** S&P 500 history back to 1950, the sector funds, and the S&P 500 members' prices and headlines. FRED only holds 10 years of the S&P under its licence.
+- **iShares:** the S&P 500 members and their weights, from the daily holdings file of its S&P 500 fund (IVV).
 - **Federal Reserve website:** the latest policy statements and speeches.
 - Two ways to run it: a hosted page that GitHub rebuilds on its own servers, or locally on my laptop. Both refresh on weekdays just after the big releases land (8:37 AM, 10:07 AM, 5:07 PM New York time). Refresh pulls on demand.
 
@@ -28,6 +29,7 @@
 - **Market bias:** S&P 500, Nasdaq, Russell 2000, 10-year Treasuries, US dollar, gold. Each reads very bullish, bullish, neutral, bearish or very bearish.
 - **What's driving it:** click a market to see every indicator pushing it up or down.
 - **How this phase has tended to play out:** one-liners on what history says about this kind of regime, next to last month's sector returns.
+- **What moved the S&P 500:** the stocks behind the index's day, week or month (more below).
 - **Year after a midterm:** how the S&P did in the 12 months after every midterm since 1950, against how 2026 is tracking.
 - **Since last visit:** what changed since I last checked.
 
@@ -47,10 +49,12 @@
 ### Calendar
 - When each indicator next updates (next 45 days).
 
-### Benchmarks (beta)
-- The firm's benchmark lines rebuilt from ETF total returns, same periods as our report (1 day through 10 years).
-- Paste the report's table to see my figures beside the stand-ins and the gap. Stays in my browser; Caerus lines are dropped.
-- Funds that are their own benchmark (S&P 500 index, EFA, EMB, EMLC) match the report exactly. Bond and US lines are close. International bonds, EM, REITs and munis run behind because of fund fees and index differences; the Gap view shows by how much.
+### What moved the S&P 500 (on the Board)
+- Day, week or month: the index's move, how many members rose and fell, who added and took away the most points, top 10 gainers and losers.
+- Headlines from Yahoo Finance for the biggest movers, so a move like Nvidia's comes with the story behind it.
+- Prices only. It sits beside the macro read and feeds no score.
+- Contribution = a stock's weight at the start × its return. They add up to the index's move, and the panel shows the sum next to the index as a check.
+- Members and weights from iShares' S&P 500 fund (IVV) holdings file; prices from Yahoo.
 
 ### Method
 - Plain-English scoring rules, market weights, and a health check of which data loaded.

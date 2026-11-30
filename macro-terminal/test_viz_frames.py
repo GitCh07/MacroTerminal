@@ -192,7 +192,7 @@ class Files(unittest.TestCase):
         (v.DATA / "yield_curve.json").write_text('{"old": true}')
         snap = mt.get_snapshot(force=True)
         mt.VIZ_JOB.join(60)  # built in the background, after the snapshot is already back
-        for name in ("yield_curve.json", "bias_history.json", "benchmark_levels.json"):
+        for name in ("yield_curve.json", "bias_history.json"):
             body = json.loads((v.DATA / name).read_text())
             self.assertEqual(body["built_for"], snap["fetched_at"], name)
         self.assertNotIn("old", json.loads((v.DATA / "yield_curve.json").read_text()))
@@ -231,19 +231,6 @@ class Files(unittest.TestCase):
         errors = v.write_all(t.fake_raw(), "test", t.TODAY, v.DATA)
         self.assertEqual(list(errors), ["yield_curve.json"])
         self.assertTrue((v.DATA / "bias_history.json").exists())
-
-
-class Levels(unittest.TestCase):
-    def test_month_end_levels_line_up(self):
-        raw = t.fake_raw()
-        out = v.benchmark_levels(raw["benchmarks"])
-        self.assertTrue(all(len(line["levels"]) == len(out["months"]) for line in out["lines"]))
-        self.assertNotIn("Caerus", json.dumps(out))
-        spx = next(line for line in out["lines"] if line["name"] == "S&P 500 (TR)")
-        rows = raw["benchmarks"]["^SP500TR"]
-        last_oct = [c for d, c in rows if d.startswith("2026-10")][-1]
-        first = rows[0][1]
-        self.assertAlmostEqual(spx["levels"][out["months"].index("2026-10")], round(100 * last_oct / first, 4), 3)
 
 
 if __name__ == "__main__":

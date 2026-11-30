@@ -1,10 +1,9 @@
-// Replays for Macro Terminal: a closed section at the foot of Board, Rates and Benchmarks. Nothing loads until one
+// Replays for Macro Terminal: a closed section at the foot of Board and Rates. Nothing loads until one
 // is opened; opening it loads static/viz/ in a frame, so its code and styles never touch the terminal's.
 (() => {
   const SECTIONS = {
     board: ["bias", "How the bias got here"],
     rates: ["curve", "Yield curve over time"],
-    benchmarks: ["bench", "Your returns vs. benchmarks over time"],
   };
   const isOpen = (view) => { try { return localStorage.getItem("mt.replay." + view) === "open"; } catch { return false; } };
   const remember = (view, open) => { try { localStorage.setItem("mt.replay." + view, open ? "open" : "closed"); } catch { /* not kept */ } };
