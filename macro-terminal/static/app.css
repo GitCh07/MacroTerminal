@@ -189,7 +189,6 @@ td.wrap { min-width: 28ch; max-width: 70ch; }
 .hbar .neg { background: var(--color-bad); }
 .hbar i { position: absolute; top: -4px; bottom: -4px; }
 .hbar__zero { width: 1px; background: var(--color-rule-2); }
-.hbar__ref { border-left: 1px dashed var(--color-ink-2); }
 
 /* interaction: one tooltip, rows that respond, bars that grow from zero once */
 .tip { position: fixed; top: 0; left: 0; z-index: var(--z-tooltip); display: grid; gap: var(--space-3xs); max-width: 22rem; padding: var(--space-xs) var(--space-sm); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-pill); background: var(--color-paper-3); color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.4; pointer-events: none; box-shadow: 0 6px 24px oklch(0% 0 0 / 0.35); }
@@ -202,11 +201,10 @@ td.wrap { min-width: 28ch; max-width: 70ch; }
 .bars--axis { position: relative; }
 .bars--axis .bars__axis { position: absolute; inset: 0; display: grid; grid-template-columns: 11rem minmax(0, 1fr) 7ch; align-items: stretch; gap: var(--space-sm); padding: 0 var(--space-2xs); pointer-events: none; }
 .bars__axis .hbar { height: auto; }
-.bars--axis { padding-top: 24px; }  /* room for the line labels */
-.bars__axis .hbar i { top: 22px; bottom: 0; }
-.hbar__label { position: absolute; top: 0; color: var(--color-ink-2); font-size: var(--text-xs); line-height: 16px; white-space: nowrap; }
-.hbar__label--left { transform: translateX(calc(-100% - 4px)); }
-.hbar__label--right { transform: translateX(4px); }
+.bars__axis .hbar i { top: 0; bottom: 0; }
+.hbar .ref { background: var(--color-muted); }
+.bar-row--index { cursor: default; color: var(--color-ink-2); }
+.bar-row--index:hover { background: none; }
 .bar-row:hover, .bars--movers li:hover, .movers__list li:hover, .bars--movers li:focus-visible, .movers__list li:focus-visible { background: color-mix(in oklab, var(--color-paper-2), var(--color-ink) 6%); }
 .bars--movers li, .movers__list li { border-radius: 4px; cursor: default; }
 .bars--movers li:focus-visible, .movers__list li:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
