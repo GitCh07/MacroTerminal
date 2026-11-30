@@ -245,23 +245,26 @@ const scaleOf = (values) => { const all = values.concat([0]), lo = Math.min(...a
 const leanWord = (fit) => fit == null ? "" : fit ? ", and it moved with it" : ", and it moved against it";
 
 function sectorBars(sec) {
-  const pos = scaleOf(sec.sectors.map((r) => r.ret).concat(sec.market == null ? [] : [sec.market]));
-  // Each line is named at its top, the text running away from the other line so the two labels never overlap.
-  const away = sec.market != null && sec.market < 0;
-  const mark = sec.market == null ? "" : `<i class="hbar__ref" style="left:${pos(sec.market)}%"></i><small class="hbar__label hbar__label--${away ? "left" : "right"}" style="left:${pos(sec.market)}%">S&amp;P 500 ${signed(sec.market, 1)}%</small>`;
-  const rows = sec.sectors.map((r, i) => {
+  // 0% sits in the middle every month: both sides share one scale, set by the largest move either way.
+  const reach = Math.max(...sec.sectors.map((r) => Math.abs(r.ret)), Math.abs(sec.market ?? 0)) || 1;
+  const pos = (v) => (((v + reach) / (2 * reach)) * 100).toFixed(1);
+  // The S&P 500 fund is a grey row of its own, ranked among the sectors: those above it beat the index.
+  const index = sec.market == null ? [] : [{ index: true, label: "S&P 500 fund", ret: sec.market }];
+  const rows = sec.sectors.concat(index).sort((a, b) => b.ret - a.ret).map((r, i) => {
+    if (r.index) return `<li><div class="bar-row bar-row--index"${tipAttr({ value: `${signed(r.ret, 1)}%`, label: "S&P 500 fund, over the month", lines: ["Sectors above this row beat the index; those below lagged it"] })}><span><i class="read-dot"></i>${r.label}</span>
+    <div class="hbar" aria-hidden="true"><span class="ref" style="transform-origin:${r.ret >= 0 ? "left" : "right"} center;left:${pos(Math.min(0, r.ret))}%;width:${(Math.abs(+pos(r.ret) - +pos(0))).toFixed(1)}%;--i:${i}"></span></div><span class="measured">${signed(r.ret, 1)}%</span></div></li>`;
     const tipData = { value: `${signed(r.ret, 1)}%`, label: `${r.label}, over the month`, lines: [
       sec.market == null ? "" : `${signed(r.ret - sec.market, 1)} points against the S&P 500 fund (${signed(sec.market, 1)}%)`,
       r.read ? `Macro read: ${r.read.bias.toLowerCase()} (${signed(r.read.score, 2)})${leanWord(r.fit)}` : "",
       (r.drivers || []).length ? "Biggest movers in it: " + r.drivers.map((x) => `${x.symbol} ${signed(x.ret, 1)}%`).join(", ") : "",
       S.movers ? "Select to see its stocks on the Movers tab" : ""] };
-    return `<li><button type="button" class="bar-row" data-sector-open="${esc(r.sector || "")}"${tipAttr(tipData)}><span>${r.read ? dot(r.read.bias, `${r.label}: macro read ${r.read.bias.toLowerCase()}`) : ""}${esc(r.label)}</span>
+    return `<li><button type="button" class="bar-row" data-sector-open="${esc(r.sector || "")}"${tipAttr(tipData)}><span>${r.read ? dot(r.read.bias, `${r.label}: macro read ${r.read.bias.toLowerCase()}`) : '<i class="read-dot"></i>'}${esc(r.label)}</span>
     ${hbar(r.ret, pos, i, "", false)}<span class="measured">${signed(r.ret, 1)}%</span></button></li>`;
   }).join("");
-  // The zero line and the S&P 500 line run unbroken down the whole list, over the same columns as the rows.
-  const axis = `<li class="bars__axis" aria-hidden="true"><span></span><div class="hbar"><i class="hbar__zero" style="left:${pos(0)}%"></i><small class="hbar__label hbar__label--${away ? "right" : "left"}" style="left:${pos(0)}%">0%</small>${mark}</div><span></span></li>`;
+  // The 0% line runs unbroken down the whole list, over the same columns as the rows.
+  const axis = `<li class="bars__axis" aria-hidden="true"><span></span><div class="hbar"><i class="hbar__zero" style="left:50%"></i></div><span></span></li>`;
   return `<ul class="bars bars--click bars--axis">${rows}${axis}</ul>
-    <p class="card__note muted">SPDR sector funds, price return over the month to ${day(sec.date)}.${sec.market == null ? "" : ` Bars start at 0%; a bar ending right of the dashed S&amp;P 500 line beat the index.`} The dot is the sector's macro read; select a sector for what drove it.</p>`;
+    <p class="card__note muted">SPDR sector funds, price return over the month to ${day(sec.date)}. Bars grow from 0% in the middle.${sec.market == null ? "" : " The grey bar is the S&amp;P 500 fund: sectors above it beat the index, those below lagged it."} The dot is the sector's macro read; select a sector for what drove it.</p>`;
 }
 
 // ---------- the S&P 500's movers: stock prices beside the macro read, never part of its scores ----------
