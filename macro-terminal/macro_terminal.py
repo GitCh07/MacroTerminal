@@ -221,7 +221,7 @@ SP500_LIST = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
 CONTACT = {"User-Agent": "MacroTerminal/1.0 (personal macro dashboard; https://github.com/GitCh07/MacroTerminal)"}
 HOSTED = os.environ.get("GITHUB_ACTIONS") == "true"  # the GitHub build fetches stock prices; a local copy reads them from it
 HOSTED_SNAPSHOT = "https://gitch07.github.io/MacroTerminal/snapshot.json"
-MOVER_PERIODS = [("day", "Day", None), ("week", "Week", 7), ("month", "Month", 30)]  # calendar days back; None is the close before
+MOVER_PERIODS = [("day", "Day", None), ("week", "Week", 7), ("month", "Month", 30), ("ytd", "YTD", "ytd")]  # calendar days back; None is the close before; "ytd" the last close of the previous year
 MOVERS_SHOWN = 10      # gainers and losers listed for each period
 MOVERS_ADDERS = 5      # biggest contributors listed each way
 HEADLINE_PICKS = 3     # the biggest contributors each way, over the day and the week, whose headlines are fetched
@@ -499,9 +499,10 @@ def stock_movers(data, index_rows=None):
         return None
     ends = [ds[-1] for ds, _ in closes.values()]
     end = max(set(ends), key=ends.count)  # the day most members last closed: one late or missing download cannot move it
+    first = min(ds[0] for ds, _ in closes.values())
     if index_rows:
-        ref = [date.fromisoformat(d) for d, _ in index_rows[-90:]]
-        index = dict(zip(ref, [c for _, c in index_rows[-90:]]))
+        rows = [(date.fromisoformat(d), c) for d, c in index_rows if d >= first.isoformat()]
+        ref, index = [d for d, _ in rows], dict(rows)
     else:
         ref, index = sorted({d for ds, _ in closes.values() for d in ds}), {}
     ref = [d for d in ref if d <= end]
@@ -509,7 +510,13 @@ def stock_movers(data, index_rows=None):
         ref = sorted({d for ds, _ in closes.values() for d in ds if d <= end})
     periods = []
     for key, label, days in MOVER_PERIODS:
-        start = ref[-2] if days is None else ref[max(0, bisect.bisect_right(ref, end - timedelta(days=days)) - 1)]
+        if days == "ytd":
+            k = bisect.bisect_left(ref, date(end.year, 1, 1)) - 1
+            if k < 0:
+                continue  # no close from last year to measure from: no YTD rather than a shorter one
+            start = ref[k]
+        else:
+            start = ref[-2] if days is None else ref[max(0, bisect.bisect_right(ref, end - timedelta(days=days)) - 1)]
         rows = []
         for symbol, (ds, vs) in closes.items():
             i0 = bisect.bisect_left(ds, start)
@@ -930,7 +937,8 @@ def market_caps(yfinance, symbols):
 
 
 def movers_history():
-    """S&P 500 members and their weights, three months of daily closes for each, and headlines for the biggest movers.
+    """S&P 500 members and their weights, daily closes for each back to last year's final close (at least three months),
+    and headlines for the biggest movers.
     Run by the GitHub build. A local copy calls hosted_movers instead, so stock prices never come from this computer."""
     request = urllib.request.Request(SP500_LIST, headers=CONTACT)
     with urllib.request.urlopen(request, timeout=30, context=SSL) as r:
@@ -945,7 +953,8 @@ def movers_history():
     asof, source = date.today().isoformat(), "Wikipedia's list of S&P 500 members, sized by market value from Yahoo Finance"
     symbols = [h["symbol"] for h in holdings]
     with YAHOO_LOCK:  # one batch download for all ~500, which yfinance spreads over its own threads
-        frame = yfinance.download(symbols, period="3mo", auto_adjust=False, progress=False, threads=True, group_by="column")["Close"]
+        since = min(date.today() - timedelta(days=100), date(date.today().year - 1, 12, 15))  # month and YTD both covered
+        frame = yfinance.download(symbols, start=since.isoformat(), auto_adjust=False, progress=False, threads=True, group_by="column")["Close"]
     closes = {}
     for symbol in symbols:
         if symbol in frame:
