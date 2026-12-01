@@ -84,7 +84,7 @@ def fake_raw(today=TODAY, seed=7):
     sectors = {sym: [[d.isoformat(), 100 + (n - 5) * 0.12 * j + rng.gauss(0, 0.2)] for j, d in enumerate(days[-63:])]
                for n, sym in enumerate(mt.SECTORS)}
     raw = dict(obs=obs, errors={}, release_of=release_of, release_dates=release_dates, sp500=sp, fed=fed, sectors=sectors,
-               movers=fake_movers(days[-63:], rng))
+               movers=fake_movers([d for d in days if d >= date(today.year - 1, 12, 1)], rng))
     return raw
 
 
@@ -290,7 +290,7 @@ class Movers(unittest.TestCase):
     def test_contributions_add_up_to_the_index_move(self):
         data, index = self.market()
         got = mt.stock_movers(data, index)
-        self.assertEqual([p["key"] for p in got["periods"]], ["day", "week", "month"])
+        self.assertEqual([p["key"] for p in got["periods"]], ["day", "week", "month"])  # no close from last year: no YTD
         for p in got["periods"]:
             self.assertAlmostEqual(p["total"], p["index"], places=2)
             self.assertAlmostEqual(sum(r["contrib"] for r in p["gainers"]), p["index"], places=2)
@@ -302,6 +302,22 @@ class Movers(unittest.TestCase):
         self.assertEqual([r["symbol"] for r in day["adders"]], ["AAA", "CCC"])
         self.assertEqual([r["symbol"] for r in day["takers"]], ["BBB"])
         self.assertAlmostEqual(day["gainers"][0]["ret"], 0.4, places=2)
+
+    def test_ytd_starts_at_last_years_final_close(self):
+        days = [date(2025, 12, 22) + timedelta(days=i) for i in range(60) if (date(2025, 12, 22) + timedelta(days=i)).weekday() < 5]
+        shares, paths = {"AAA": 6, "BBB": 3, "CCC": 1}, {"AAA": 0.004, "BBB": -0.002, "CCC": 0.001}
+        closes = {s: [[d.isoformat(), 10 * (1 + g) ** i] for i, d in enumerate(days)] for s, g in paths.items()}
+        cap = lambda i: sum(shares[s] * closes[s][i][1] for s in shares)
+        holdings = [dict(symbol=s, name=s, sector="Tech", weight=shares[s] * closes[s][-1][1] / cap(-1) * 100) for s in shares]
+        index = [[d.isoformat(), cap(i)] for i, d in enumerate(days)]
+        closes["NEW"] = [r for r in closes["AAA"] if r[0] >= "2026-01-05"]  # listed this year: no YTD for it
+        holdings.append(dict(symbol="NEW", name="NEW", sector="Tech", weight=0.01))
+        ytd = next(p for p in mt.stock_movers(dict(holdings=holdings, closes=closes), index)["periods"] if p["key"] == "ytd")
+        self.assertEqual((ytd["start"], ytd["label"]), ("2025-12-31", "YTD"))
+        i0 = [d.isoformat() for d in days].index("2025-12-31")
+        self.assertAlmostEqual(ytd["index"], round((cap(-1) / cap(i0) - 1) * 100, 2), places=2)
+        self.assertAlmostEqual(ytd["total"], ytd["index"], places=1)
+        self.assertNotIn("NEW", [r["symbol"] for r in ytd["gainers"] + ytd["losers"]])
 
     def test_a_stock_missing_a_day_is_left_out(self):
         data, index = self.market()
@@ -574,7 +590,7 @@ class Snapshot(unittest.TestCase):
         self.assertEqual([m["id"] for m in s["markets"]], ["spx", "ndx", "rut", "eafe", "em", "ust", "agg", "usd", "gold"])
         self.assertEqual(len(s["sectors"]["sectors"]), len(mt.SECTORS) - 1)
         self.assertIsNotNone(s["sectors"]["market"])
-        self.assertEqual([p["key"] for p in s["movers"]["periods"]], ["day", "week", "month"])
+        self.assertEqual([p["key"] for p in s["movers"]["periods"]], ["day", "week", "month", "ytd"])
         self.assertEqual(len(s["movers"]["periods"][0]["gainers"]), mt.MOVERS_SHOWN)
         prob = next(e for e in s["extras"] if e["id"] == "recprob")["views"][0]["points"]
         self.assertAlmostEqual(prob[-1][1], s["recession"]["curve"]["probability"] * 100, places=1)  # chart ends on the Board's figure

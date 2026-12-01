@@ -26,7 +26,7 @@ when you return to the tab. Data is kept in `cache.json`.
 
 ## What moved the S&P 500
 
-Its own tab, Movers, beside the macro read and not part of any score (the Board keeps a one-line summary): for the last day, week or month, the S&P 500's
+Its own tab, Movers, beside the macro read and not part of any score (the Board keeps a one-line summary): for the last day, week, month or year to date, the S&P 500's
 move, how many members rose and fell, the stocks that added or took away the most points, the top 10 gainers and
 losers, and recent Yahoo Finance headlines for the biggest movers. Members come from Wikipedia's list of S&P 500 companies, each
 weighted by its market value from Yahoo; prices come from Yahoo through yfinance, like the sector panel. The GitHub
